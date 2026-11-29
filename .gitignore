@@ -1,0 +1,16 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Local HTTPS certificates
+cert/
+**/cert/
+
+# Build output
+frontend/dist/
+backend/dist/
