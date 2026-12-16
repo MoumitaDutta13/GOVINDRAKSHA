@@ -90,6 +90,7 @@ function SharedLocation() {
           data.userName ||
           data.fullName ||
           data.contactName ||
+          location.userName ||
           "Shared User",
 
         latitude: Number(location.latitude),

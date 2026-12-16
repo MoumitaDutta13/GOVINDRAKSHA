@@ -1,4 +1,3 @@
-
 const express = require("express");
 const cors = require("cors");
 require("dotenv").config();
@@ -39,7 +38,8 @@ app.use(
   })
 );
 
-app.use(express.json());
+// A small increase permits the optional <=1 MB volunteer profile photo data URL.
+app.use(express.json({ limit: "2mb" }));
 
 // Authentication Routes
 const authRoutes = require("./routes/authRoutes");
@@ -69,6 +69,10 @@ app.use("/api/emergency", emergencyRoutes);
 const responderRoutes = require("./routes/responderRoutes");
 app.use("/api/responder", responderRoutes);
 
+// Safety Resource Routes
+const safetyResourceRoutes = require("./routes/safetyResourceRoutes");
+app.use("/api/safety-resources", safetyResourceRoutes);
+
 // Incident Assignment Routes
 const assignmentRoutes = require("./routes/assignmentRoutes");
 app.use("/api/assignments", assignmentRoutes);
@@ -86,12 +90,19 @@ app.get("/api/health", (req, res) => {
   });
 });
 
-// CORS error handler
+// CORS and request-size error handler
 app.use((err, req, res, next) => {
   if (err.message === "Not allowed by CORS") {
     return res.status(403).json({
       success: false,
       message: "This origin is not allowed to access the GOVINDRAKSHA API."
+    });
+  }
+
+  if (err.type === "entity.too.large") {
+    return res.status(413).json({
+      success: false,
+      message: "The request is too large. Please use a smaller profile photo."
     });
   }
 

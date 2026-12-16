@@ -25,7 +25,42 @@ function App() {
 
   useEffect(() => {
     const token = localStorage.getItem("token");
-    setIsLoggedIn(!!token);
+
+    if (!token) {
+      setIsLoggedIn(false);
+      return;
+    }
+
+    try {
+      // The backend issues JWTs with an expiry (expiresIn: "1d").
+      // Read that expiry so an old or malformed token is not treated
+      // as an active login just because it exists in localStorage.
+      const tokenParts = token.split(".");
+
+      if (tokenParts.length !== 3) {
+        throw new Error("Invalid token format");
+      }
+
+      const base64Payload = tokenParts[1]
+        .replace(/-/g, "+")
+        .replace(/_/g, "/");
+      const paddedPayload = base64Payload.padEnd(
+        base64Payload.length + ((4 - (base64Payload.length % 4)) % 4),
+        "="
+      );
+      const payload = JSON.parse(window.atob(paddedPayload));
+
+      if (!payload.exp || Date.now() >= payload.exp * 1000) {
+        throw new Error("Token has expired or has no expiry");
+      }
+
+      setIsLoggedIn(true);
+    } catch (error) {
+      // Clear only an invalid/expired token. Keep valid login sessions.
+      localStorage.removeItem("token");
+      localStorage.removeItem("user");
+      setIsLoggedIn(false);
+    }
   }, []);
 
   const handleLogout = () => {

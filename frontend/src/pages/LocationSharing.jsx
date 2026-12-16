@@ -1,4 +1,3 @@
-
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
@@ -68,6 +67,7 @@ function LocationSharing() {
   const [location, setLocation] = useState(null);
   const [loading, setLoading] = useState(false);
   const [tracking, setTracking] = useState(false);
+  const [isSosTracking, setIsSosTracking] = useState(false);
   const [error, setError] = useState("");
   const [trackingMessage, setTrackingMessage] = useState("");
   const [permissionStatus, setPermissionStatus] =
@@ -89,6 +89,7 @@ function LocationSharing() {
   const requestIdRef = useRef(0);
   const sessionIdRef = useRef(null);
   const stoppingRef = useRef(false);
+  const isSosTrackingRef = useRef(false);
 
   // Get authentication token
   const getAuthToken = () => {
@@ -163,54 +164,197 @@ function LocationSharing() {
     return newLocation;
   };
 
-  // Check browser location permission
+  // Start browser location updates for an existing or newly-created session.
+  // SOS sessions are owned by the emergency incident, not by this page.
+  const startWatchingSession = (sessionId, sosMode = false) => {
+    if (!sessionId || !navigator.geolocation) return;
+
+    if (watchIdRef.current !== null) {
+      navigator.geolocation.clearWatch(watchIdRef.current);
+      watchIdRef.current = null;
+    }
+
+    sessionIdRef.current = sessionId;
+    isSosTrackingRef.current = sosMode;
+    setIsSosTracking(sosMode);
+    setTracking(true);
+
+    const watchId = navigator.geolocation.watchPosition(
+      async (position) => {
+        if (!mountedRef.current || sessionIdRef.current !== sessionId) return;
+
+        const newLocation = updateLocationOnPage(position);
+
+        try {
+          await locationAPI(
+            `/api/location/update/${sessionId}`,
+            "PUT",
+            newLocation
+          );
+
+          if (mountedRef.current) {
+            setTrackingMessage(
+              sosMode
+                ? "SOS is active. Your live location is being updated automatically."
+                : "Your live location is being updated on the server."
+            );
+          }
+        } catch (err) {
+          if (mountedRef.current) {
+            setError(`Location detected, but server update failed: ${err.message}`);
+            setTrackingMessage("Your latest location has not been confirmed by the server.");
+          }
+        }
+      },
+      (locationError) => {
+        if (!mountedRef.current) return;
+
+        setError(getLocationError(locationError));
+
+        if (sosMode) {
+          setTracking(true);
+          // Do not close an SOS location session because one browser location
+          // reading failed. The emergency remains active and can be retried.
+          setTrackingMessage(
+            "Your SOS remains active, but this browser could not obtain a new location update. Check location permission and device GPS."
+          );
+          return;
+        }
+
+        setTracking(false);
+        setTrackingMessage("Location tracking was interrupted.");
+
+        if (watchIdRef.current !== null) {
+          navigator.geolocation.clearWatch(watchIdRef.current);
+          watchIdRef.current = null;
+        }
+
+        locationAPI(`/api/location/stop/${sessionId}`, "PUT")
+          .then(() => {
+            if (sessionIdRef.current === sessionId) {
+              sessionIdRef.current = null;
+              isSosTrackingRef.current = false;
+              setIsSosTracking(false);
+              setShareLinks([]);
+              setShareMessage("");
+            }
+          })
+          .catch((err) => {
+            if (mountedRef.current) {
+              setError(`Tracking stopped, but the server session could not be closed: ${err.message}`);
+            }
+          });
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 30000,
+        maximumAge: 5000
+      }
+    );
+
+    watchIdRef.current = watchId;
+    setTrackingMessage(
+      sosMode
+        ? "Active SOS detected. Live location tracking has resumed automatically."
+        : "Location session started. Sending live updates to the server."
+    );
+  };
+
+  // Check browser permission and restore an active SOS location session.
   useEffect(() => {
     mountedRef.current = true;
 
-    const checkPermission = async () => {
-      if (!navigator.geolocation) {
-        setPermissionStatus("Location not supported");
-        return;
-      }
-
-      if (!navigator.permissions?.query) {
-        setPermissionStatus("Permission status unavailable");
-        return;
-      }
-
-      let permissionResult;
-
+    const restoreActiveSosLocation = async () => {
       try {
-        permissionResult = await navigator.permissions.query({
-          name: "geolocation"
-        });
+        if (!navigator.geolocation) {
+          setPermissionStatus("Location not supported");
+          return;
+        }
+
+        if (navigator.permissions?.query) {
+          try {
+            const permissionResult = await navigator.permissions.query({
+              name: "geolocation"
+            });
+
+            if (!mountedRef.current) return;
+
+            const updateStatus = () => {
+              if (!mountedRef.current) return;
+
+              if (permissionResult.state === "granted") {
+                setPermissionStatus("Location access granted");
+              } else if (permissionResult.state === "denied") {
+                setPermissionStatus("Location access denied");
+              } else {
+                setPermissionStatus("Permission not requested yet");
+              }
+            };
+
+            updateStatus();
+            permissionResult.addEventListener("change", updateStatus);
+          } catch {
+            if (mountedRef.current) {
+              setPermissionStatus("Permission status unavailable");
+            }
+          }
+        } else {
+          setPermissionStatus("Permission status unavailable");
+        }
+
+        // The Dashboard creates the session before creating the SOS incident.
+        // When this page opens, recover that same session instead of asking
+        // the woman to start location sharing manually.
+        const activeResult = await locationAPI("/api/emergency/active", "GET");
 
         if (!mountedRef.current) return;
 
-        const updateStatus = () => {
-          if (!mountedRef.current) return;
+        const incident = activeResult.incident;
+        const session = activeResult.locationSession;
 
-          if (permissionResult.state === "granted") {
-            setPermissionStatus("Location access granted");
-          } else if (permissionResult.state === "denied") {
-            setPermissionStatus("Location access denied");
-          } else {
-            setPermissionStatus("Permission not requested yet");
-          }
-        };
+        if (!incident || !session?._id || !session.isActive) {
+          return;
+        }
 
-        updateStatus();
-        permissionResult.addEventListener("change", updateStatus);
+        const savedLocation = session.location;
+        if (
+          savedLocation &&
+          Number.isFinite(savedLocation.latitude) &&
+          Number.isFinite(savedLocation.longitude)
+        ) {
+          const restoredLocation = {
+            latitude: savedLocation.latitude,
+            longitude: savedLocation.longitude,
+            accuracy: savedLocation.accuracy ?? 0
+          };
 
-        permissionResult._locationStatusHandler = updateStatus;
-      } catch {
+          locationRef.current = restoredLocation;
+          setLocation(restoredLocation);
+        }
+
+        if (session.lastUpdated) {
+          setLastUpdated(new Date(session.lastUpdated));
+        }
+
+        if (!window.isSecureContext) {
+          setError("Your SOS is active, but this page needs HTTPS (or localhost) to resume browser location updates.");
+          setTrackingMessage("The existing SOS location session was found, but live browser tracking cannot resume in this connection.");
+          return;
+        }
+
+        sessionIdRef.current = session._id;
+        isSosTrackingRef.current = true;
+        setIsSosTracking(true);
+        startWatchingSession(session._id, true);
+      } catch (err) {
         if (mountedRef.current) {
-          setPermissionStatus("Permission status unavailable");
+          console.error("SOS location restoration error:", err);
+          setError(`Unable to restore your active SOS location session: ${err.message}`);
         }
       }
     };
 
-    checkPermission();
+    restoreActiveSosLocation();
 
     return () => {
       mountedRef.current = false;
@@ -221,11 +365,12 @@ function LocationSharing() {
         watchIdRef.current = null;
       }
 
-      // End the backend session when leaving this page
+      // Leaving this page must not stop a location session owned by an
+      // active SOS incident. Manual sessions are still closed on page exit.
       const sessionId = sessionIdRef.current;
       const token = getAuthToken();
 
-      if (sessionId && token) {
+      if (sessionId && token && !isSosTrackingRef.current) {
         fetch(`/api/location/stop/${sessionId}`, {
           method: "PUT",
           headers: {
@@ -261,6 +406,11 @@ function LocationSharing() {
 
   // Stop browser tracking and backend session
   const stopTracking = async () => {
+    if (isSosTrackingRef.current) {
+      setError("Live location tracking cannot be stopped manually while an SOS emergency is active. Cancel or resolve the emergency to end SOS tracking.");
+      return;
+    }
+
     if (stoppingRef.current) return;
 
     stoppingRef.current = true;
@@ -439,86 +589,7 @@ function LocationSharing() {
 
       sessionIdRef.current = sessionId;
 
-      setTracking(true);
-      setTrackingMessage(
-        "Location session started. Sending live updates to the server."
-      );
-
-      // Watch for changes in device location
-      const watchId = navigator.geolocation.watchPosition(
-        async (position) => {
-          if (
-            !mountedRef.current ||
-            !sessionIdRef.current
-          ) return;
-
-          const newLocation = updateLocationOnPage(position);
-
-          try {
-            await locationAPI(
-              `/api/location/update/${sessionIdRef.current}`,
-              "PUT",
-              newLocation
-            );
-
-            if (mountedRef.current) {
-              setTrackingMessage(
-                "Your live location is being updated on the server."
-              );
-            }
-          } catch (err) {
-            if (mountedRef.current) {
-              setError(
-                `Location detected, but server update failed: ${err.message}`
-              );
-              setTrackingMessage(
-                "Your latest location has not been confirmed by the server."
-              );
-            }
-          }
-        },
-        (locationError) => {
-          if (!mountedRef.current) return;
-
-          setError(getLocationError(locationError));
-          setTrackingMessage("Location tracking was interrupted.");
-
-          if (watchIdRef.current !== null) {
-            navigator.geolocation.clearWatch(watchIdRef.current);
-            watchIdRef.current = null;
-          }
-
-          setTracking(false);
-
-          const failedSessionId = sessionIdRef.current;
-
-          if (failedSessionId) {
-            locationAPI(
-              `/api/location/stop/${failedSessionId}`,
-              "PUT"
-            )
-              .then(() => {
-                sessionIdRef.current = null;
-                setShareLinks([]);
-                setShareMessage("");
-              })
-              .catch((err) => {
-                if (mountedRef.current) {
-                  setError(
-                    `Tracking stopped, but the server session could not be closed: ${err.message}`
-                  );
-                }
-              });
-          }
-        },
-        {
-          enableHighAccuracy: true,
-          timeout: 30000,
-          maximumAge: 5000
-        }
-      );
-
-      watchIdRef.current = watchId;
+      startWatchingSession(sessionId, false);
 
     } catch (err) {
       setError(err.message);
@@ -612,21 +683,20 @@ function LocationSharing() {
 
       {/* NAVBAR */}
       <nav className="bg-white border-b border-pink-100 shadow-sm">
-        <div className="max-w-6xl mx-auto px-4 sm:px-8 py-3">
+        <div className="max-w-6xl mx-auto px-4 sm:px-8 py-3 flex items-center justify-between gap-4">
           <BrandHeader />
+          <Link
+            to="/dashboard"
+            aria-label="Back to dashboard"
+            className="inline-flex items-center gap-2 rounded-full bg-[#91385d] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#702746] shrink-0"
+          >
+            <ArrowLeft size={17} />
+            <span>Dashboard</span>
+          </Link>
         </div>
       </nav>
 
       <main className="max-w-6xl mx-auto px-4 sm:px-8 py-5 sm:py-10">
-
-        {/* BACK BUTTON */}
-        <Link
-          to="/dashboard"
-          className="inline-flex items-center gap-2 text-sm font-semibold text-[#91385d] hover:underline mb-5"
-        >
-          <ArrowLeft size={18} />
-          Back to Dashboard
-        </Link>
 
         {/* PAGE HEADING */}
         <section className="mb-5 sm:mb-7">
@@ -658,7 +728,7 @@ function LocationSharing() {
               </h3>
 
               <p className="text-xs sm:text-sm text-gray-500 mt-1">
-                Allow location access to find your current position.
+                {isSosTracking ? "Your active SOS is sharing location updates automatically." : "Access your current location and securely share it with trusted contacts."}
               </p>
             </div>
           </div>
@@ -704,12 +774,17 @@ function LocationSharing() {
             {!tracking ? (
               <button
                 onClick={startTracking}
-                disabled={!location || loading}
+                disabled={!location || loading || isSosTracking}
                 className="w-full sm:flex-1 inline-flex items-center justify-center gap-2 border border-[#91385d] text-[#91385d] px-5 py-3 rounded-xl font-semibold hover:bg-[#fbeaf0] disabled:opacity-40 disabled:cursor-not-allowed transition"
               >
                 <Navigation size={18} />
                 Start Live Updates
               </button>
+            ) : isSosTracking ? (
+              <div className="w-full sm:flex-1 inline-flex items-center justify-center gap-2 bg-green-50 border border-green-200 text-green-800 px-5 py-3 rounded-xl font-semibold">
+                <Signal size={18} />
+                SOS Live Tracking Active
+              </div>
             ) : (
               <button
                 onClick={stopTracking}

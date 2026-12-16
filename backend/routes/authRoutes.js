@@ -6,8 +6,13 @@ const router = express.Router();
 const {
     registerUser,
     loginUser,
-    registerVolunteer
+    logoutUser,
+    registerVolunteer,
+    getMyProfile,
+    updateMyProfile
 } = require("../controllers/authController");
+
+const { protect } = require("../middleware/authMiddleware");
 
 // Women's registration
 router.post("/register", registerUser);
@@ -18,5 +23,11 @@ router.post("/register-volunteer", registerVolunteer);
 // Login
 router.post("/login", loginUser);
 
-module.exports = router;
+// Logout
+router.post("/logout", protect, logoutUser);
 
+// Logged-in woman's profile
+router.get("/profile", protect, getMyProfile);
+router.put("/profile", protect, updateMyProfile);
+
+module.exports = router;

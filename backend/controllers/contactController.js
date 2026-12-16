@@ -1,5 +1,6 @@
 
 const Contact = require("../models/Contact");
+const LocationShareGrant = require("../models/LocationShareGrant");
 
 const MAX_CONTACTS = 20;
 
@@ -185,7 +186,8 @@ const updateContact = async (req, res) => {
 // Delete an existing contact
 const deleteContact = async (req, res) => {
   try {
-    const contact = await Contact.findOneAndDelete({
+    // Find the contact belonging to the logged-in user.
+    const contact = await Contact.findOne({
       _id: req.params.id,
       user: req.user.id
     });
@@ -197,18 +199,42 @@ const deleteContact = async (req, res) => {
       });
     }
 
+    // Revoke all active location-sharing grants associated
+    // with this contact before deleting the contact.
+    await LocationShareGrant.updateMany(
+      {
+        contact: contact._id,
+        owner: req.user.id,
+        revokedAt: null
+      },
+      {
+        $set: {
+          revokedAt: new Date()
+        }
+      }
+    );
+
+    // Delete the contact after revoking its access grants.
+    await Contact.deleteOne({
+      _id: contact._id,
+      user: req.user.id
+    });
+
     return res.status(200).json({
       success: true,
       message: "Emergency contact deleted successfully."
     });
 
   } catch (error) {
+    console.error("Delete emergency contact error:", error);
+
     return res.status(500).json({
       success: false,
       message: "Unable to delete contact."
     });
   }
 };
+
 
 module.exports = {
   getContacts,

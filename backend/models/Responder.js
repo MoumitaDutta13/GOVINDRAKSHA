@@ -1,4 +1,3 @@
-
 const mongoose = require("mongoose");
 
 const responderSchema = new mongoose.Schema(
@@ -30,6 +29,13 @@ const responderSchema = new mongoose.Schema(
       default: ""
     },
 
+    // Optional volunteer profile photo stored as a validated small image data URL.
+    profilePhoto: {
+      type: String,
+      default: "",
+      maxlength: 1500000
+    },
+
     responderType: {
       type: String,
       enum: [
@@ -54,7 +60,18 @@ const responderSchema = new mongoose.Schema(
       longitude: {
         type: Number,
         default: null
+      },
+      accuracy: {
+        type: Number,
+        default: null
       }
+    },
+
+    // Updated whenever the volunteer shares a new location.
+    // Used to avoid matching volunteers with stale location data.
+    locationUpdatedAt: {
+      type: Date,
+      default: null
     },
 
     isVerified: {
@@ -76,6 +93,36 @@ const responderSchema = new mongoose.Schema(
     verifiedAt: {
       type: Date,
       default: null
+    },
+
+    // Browser push notification subscriptions
+    pushSubscriptions: {
+      type: [
+        new mongoose.Schema(
+          {
+            endpoint: {
+              type: String,
+              required: true
+            },
+            expirationTime: {
+              type: Number,
+              default: null
+            },
+            keys: {
+              p256dh: {
+                type: String,
+                required: true
+              },
+              auth: {
+                type: String,
+                required: true
+              }
+            }
+          },
+          { _id: false }
+        )
+      ],
+      default: []
     }
   },
   {

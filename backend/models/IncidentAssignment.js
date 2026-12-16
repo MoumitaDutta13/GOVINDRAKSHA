@@ -30,6 +30,12 @@ const incidentAssignmentSchema = new mongoose.Schema(
       default: "offered"
     },
 
+    cancellationReason: {
+      type: String,
+      default: "",
+      maxlength: 500
+    },
+
     offeredAt: {
       type: Date,
       default: Date.now
@@ -50,7 +56,7 @@ const incidentAssignmentSchema = new mongoose.Schema(
   }
 );
 
-// Prevent duplicate assignments for the same incident and responder
+// Prevent duplicate assignments for the same incident and responder.
 incidentAssignmentSchema.index(
   { incident: 1, responder: 1 },
   { unique: true }

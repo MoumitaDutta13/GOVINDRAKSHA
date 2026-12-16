@@ -1,106 +1,93 @@
 
-import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useNavigate, Link } from "react-router-dom";
 
 import {
-  ArrowLeft,
+  Siren,
   MapPin,
-  LocateFixed,
-  ShieldCheck,
-  AlertCircle,
-  RefreshCw,
-  Navigation,
-  Signal,
-  CircleStop,
-  Clock,
-  Crosshair,
   Users,
+  LogOut,
+  Phone,
+  BellRing,
+  History,
+  ShieldCheck,
+  ChevronRight,
+  Menu,
+  X,
+  LayoutDashboard,
+  UserRound,
+  Headset,
   Copy,
-  Check,
-  Share2,
-  Link2
+  CheckCircle,
+  LoaderCircle,
+  ShieldAlert,
+  ArrowRight,
+  ArrowLeft,
+  RefreshCw,
+  Mail,
+  ArrowUpRight
 } from "lucide-react";
-
-import {
-  MapContainer,
-  TileLayer,
-  Marker,
-  Popup,
-  Circle,
-  useMap
-} from "react-leaflet";
-
-import "leaflet/dist/leaflet.css";
-import L from "leaflet";
 
 import BrandHeader from "../components/BrandHeader";
 
-// Fix default Leaflet marker icons in Vite
-delete L.Icon.Default.prototype._getIconUrl;
+function Dashboard() {
+  const navigate = useNavigate();
 
-L.Icon.Default.mergeOptions({
-  iconRetinaUrl:
-    "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-icon-2x.png",
-  iconUrl:
-    "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-icon.png",
-  shadowUrl:
-    "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-shadow.png"
-});
+  const [menuOpen, setMenuOpen] = useState(false);
 
-// Update map when the user's location changes
-function MapUpdater({ location }) {
-  const map = useMap();
+  // SOS STATES
+  const [showSosConfirmation, setShowSosConfirmation] = useState(false);
+  const [sosLoading, setSosLoading] = useState(false);
+  const [sosError, setSosError] = useState("");
+  const [activeIncident, setActiveIncident] = useState(null);
+  const [isRestoringIncident, setIsRestoringIncident] = useState(true);
+  const [incidentStatusCheckFailed, setIncidentStatusCheckFailed] = useState(false);
+  const [wasIncidentRestored, setWasIncidentRestored] = useState(false);
 
-  useEffect(() => {
-    if (location) {
-      map.setView(
-        [location.latitude, location.longitude],
-        Math.max(map.getZoom(), 16),
-        { animate: true }
-      );
-    }
-  }, [location, map]);
+  const [notificationResults, setNotificationResults] = useState({
+    emergencyContacts: [],
+    volunteers: []
+  });
 
-  return null;
-}
-
-function LocationSharing() {
-  const [location, setLocation] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [tracking, setTracking] = useState(false);
-  const [error, setError] = useState("");
-  const [trackingMessage, setTrackingMessage] = useState("");
-  const [permissionStatus, setPermissionStatus] =
-    useState("Checking permission...");
-  const [lastUpdated, setLastUpdated] = useState(null);
-
-  // Trusted contact sharing states
-  const [contacts, setContacts] = useState([]);
-  const [contactsLoading, setContactsLoading] = useState(false);
+  // LOCATION AND CONTACT STATES
   const [shareLinks, setShareLinks] = useState([]);
-  const [generatingLinks, setGeneratingLinks] = useState(false);
-  const [shareMessage, setShareMessage] = useState("");
-  const [shareError, setShareError] = useState("");
+  const [shareLinkError, setShareLinkError] = useState("");
   const [copiedIndex, setCopiedIndex] = useState(null);
 
+  // REFS
   const watchIdRef = useRef(null);
-  const mountedRef = useRef(false);
-  const locationRef = useRef(null);
-  const requestIdRef = useRef(0);
   const sessionIdRef = useRef(null);
-  const stoppingRef = useRef(false);
+  const incidentIdRef = useRef(null);
+  const mountedRef = useRef(true);
+  const touchStartXRef = useRef(null);
+  const sosRequestLockRef = useRef(false);
 
-  // Get authentication token
-  const getAuthToken = () => {
-    return localStorage.getItem("token");
+  // USER DETAILS
+  const user = (() => {
+    try {
+      return JSON.parse(localStorage.getItem("user")) || {};
+    } catch {
+      return {};
+    }
+  })();
+
+  // LOGOUT
+  const handleLogout = () => {
+    localStorage.removeItem("token");
+    localStorage.removeItem("user");
+    navigate("/");
   };
 
-  // Send authenticated requests to the backend
-  const locationAPI = async (endpoint, method, data) => {
-    const token = getAuthToken();
+  const closeMenu = () => setMenuOpen(false);
+
+  // AUTHENTICATED API REQUEST
+  const sosAPI = useCallback(async (endpoint, method, data) => {
+    const token = localStorage.getItem("token");
 
     if (!token) {
-      throw new Error("Your login session has expired. Please log in again.");
+      throw new Error(
+        "Your login session has expired. Please log in again."
+      );
     }
 
     const response = await fetch(endpoint, {
@@ -112,1025 +99,1515 @@ function LocationSharing() {
       body: data ? JSON.stringify(data) : undefined
     });
 
-    const result = await response.json();
+    const responseText = await response.text();
+
+    let result = {};
+
+    if (responseText.trim()) {
+      try {
+        result = JSON.parse(responseText);
+      } catch {
+        throw new Error(
+          `Server returned an invalid response (HTTP ${response.status}). Please check the backend terminal.`
+        );
+      }
+    }
 
     if (!response.ok) {
       throw new Error(
-        result.message || "Unable to complete the location request."
+        result.message ||
+        `Request failed with HTTP ${response.status}.`
+      );
+    }
+
+    if (!responseText.trim()) {
+      throw new Error(
+        `The server returned an empty response (HTTP ${response.status}).`
       );
     }
 
     return result;
-  };
+  }, []);
 
-  // Load saved emergency contacts
-  const loadContacts = async () => {
-    setContactsLoading(true);
-    setShareError("");
-
-    try {
-      const result = await locationAPI("/api/contacts", "GET");
-
-      const contactList =
-        result.contacts ||
-        result.data?.contacts ||
-        result.data ||
-        [];
-
-      setContacts(Array.isArray(contactList) ? contactList : []);
-    } catch (err) {
-      setShareError(err.message);
-    } finally {
-      setContactsLoading(false);
+  // CLEAR LOCATION TRACKING
+  const clearLocationTracking = useCallback(() => {
+    if (watchIdRef.current !== null) {
+      navigator.geolocation?.clearWatch(watchIdRef.current);
+      watchIdRef.current = null;
     }
-  };
+  }, []);
 
-  // Update location on the page
-  const updateLocationOnPage = (position) => {
-    const newLocation = {
+  // UPDATE LIVE LOCATION
+  const updateLiveLocation = useCallback(async (position, sessionId) => {
+    const location = {
       latitude: position.coords.latitude,
       longitude: position.coords.longitude,
       accuracy: position.coords.accuracy
     };
 
-    locationRef.current = newLocation;
+    await sosAPI(
+      `/api/location/update/${sessionId}`,
+      "PUT",
+      location
+    );
+  }, [sosAPI]);
 
-    setLocation(newLocation);
-    setLastUpdated(new Date());
-    setError("");
-    setPermissionStatus("Location access granted");
+  // RESUME LOCATION TRACKING FOR AN EXISTING INCIDENT
+  const resumeLocationTracking = useCallback((sessionId) => {
+    if (!navigator.geolocation || !window.isSecureContext) {
+      setSosError(
+        "Your emergency is still active, but this browser cannot resume live location tracking. Keep your trusted contacts informed."
+      );
+      return;
+    }
 
-    return newLocation;
-  };
+    clearLocationTracking();
 
-  // Check browser location permission
-  useEffect(() => {
-    mountedRef.current = true;
-
-    const checkPermission = async () => {
-      if (!navigator.geolocation) {
-        setPermissionStatus("Location not supported");
-        return;
-      }
-
-      if (!navigator.permissions?.query) {
-        setPermissionStatus("Permission status unavailable");
-        return;
-      }
-
-      let permissionResult;
-
-      try {
-        permissionResult = await navigator.permissions.query({
-          name: "geolocation"
-        });
-
+    const watchId = navigator.geolocation.watchPosition(
+      async (position) => {
         if (!mountedRef.current) return;
 
-        const updateStatus = () => {
-          if (!mountedRef.current) return;
+        try {
+          await updateLiveLocation(position, sessionId);
+        } catch (error) {
+          console.error("Restored live location update error:", error);
 
-          if (permissionResult.state === "granted") {
-            setPermissionStatus("Location access granted");
-          } else if (permissionResult.state === "denied") {
-            setPermissionStatus("Location access denied");
-          } else {
-            setPermissionStatus("Permission not requested yet");
+          if (mountedRef.current) {
+            setSosError(
+              "Your emergency is active, but a live location update could not be sent. Please check your internet connection."
+            );
           }
-        };
+        }
+      },
+      (error) => {
+        console.error("Restored location tracking error:", error);
 
-        updateStatus();
-        permissionResult.addEventListener("change", updateStatus);
-
-        permissionResult._locationStatusHandler = updateStatus;
-      } catch {
         if (mountedRef.current) {
-          setPermissionStatus("Permission status unavailable");
+          setSosError(
+            "Your emergency is active, but location permission or tracking is unavailable. Please check your browser location settings."
+          );
+        }
+      },
+      {
+        enableHighAccuracy: true,
+        maximumAge: 5000,
+        timeout: 30000
+      }
+    );
+
+    watchIdRef.current = watchId;
+  }, [clearLocationTracking, updateLiveLocation]);
+
+  // REFRESH THE DASHBOARD USING THE SAME RECOVERY FLOW AS A NORMAL PAGE LOAD.
+  // Reloading does not create, cancel, or modify an emergency incident.
+  const handleDashboardRefresh = () => {
+    window.location.reload();
+  };
+
+  // RESTORE AN ACTIVE INCIDENT AFTER A PAGE REFRESH.
+  useEffect(() => {
+    let cancelled = false;
+
+    const restoreActiveIncident = async () => {
+      if (!localStorage.getItem("token")) {
+        navigate("/login");
+        return;
+      }
+
+      try {
+        const result = await sosAPI("/api/emergency/active", "GET");
+
+        if (cancelled || !mountedRef.current) return;
+
+        setIncidentStatusCheckFailed(false);
+
+        if (!result.incident) return;
+
+        const incident = result.incident;
+        const incidentId = incident._id || incident.id;
+        const session = result.locationSession;
+
+        setActiveIncident({
+          ...incident,
+          id: incidentId,
+          assignments: result.assignments || []
+        });
+
+        incidentIdRef.current = incidentId;
+        setWasIncidentRestored(true);
+
+        if (session?._id && session.isActive) {
+          sessionIdRef.current = session._id;
+          resumeLocationTracking(session._id);
+        } else {
+          setSosError(
+            "An existing emergency is still active, but its location session is no longer active. Do not create another SOS. Please contact your trusted contacts or local emergency services while the incident is reviewed."
+          );
+        }
+      } catch (error) {
+        if (!cancelled && mountedRef.current) {
+          console.error("Active incident recovery error:", error);
+
+          setIncidentStatusCheckFailed(true);
+
+          setSosError(
+            "We could not verify your emergency status. Please refresh the page before trying SOS again."
+          );
+        }
+      } finally {
+        if (!cancelled && mountedRef.current) {
+          setIsRestoringIncident(false);
         }
       }
     };
 
-    checkPermission();
+    restoreActiveIncident();
 
     return () => {
-      mountedRef.current = false;
-      requestIdRef.current += 1;
-
-      if (watchIdRef.current !== null) {
-        navigator.geolocation?.clearWatch(watchIdRef.current);
-        watchIdRef.current = null;
-      }
-
-      // End the backend session when leaving this page
-      const sessionId = sessionIdRef.current;
-      const token = getAuthToken();
-
-      if (sessionId && token) {
-        fetch(`/api/location/stop/${sessionId}`, {
-          method: "PUT",
-          headers: {
-            Authorization: `Bearer ${token}`
-          },
-          keepalive: true
-        }).catch(() => {});
-      }
+      cancelled = true;
     };
-  }, []);
+  }, [navigate, resumeLocationTracking, sosAPI]);
 
-  // Load contacts when the page opens
-  useEffect(() => {
-    loadContacts();
-  }, []);
+  // AN INCIDENT IS OPEN UNTIL THE BACKEND MARKS IT RESOLVED OR CANCELLED.
+  const isIncidentOpen = Boolean(
+    activeIncident &&
+    !["resolved", "cancelled"].includes(activeIncident.status)
+  );
 
-  // Convert browser errors into readable messages
-  const getLocationError = (locationError) => {
-    if (locationError.code === 1) {
-      return "Location permission was denied. Please allow location access in your browser settings.";
+  // OPEN SOS CONFIRMATION
+  const openSosConfirmation = () => {
+    if (
+      sosLoading ||
+      isRestoringIncident ||
+      incidentStatusCheckFailed ||
+      isIncidentOpen ||
+      sosRequestLockRef.current
+    ) {
+      return;
     }
 
-    if (locationError.code === 2) {
-      return "Your device could not determine your location. Check your phone's location settings and try again.";
-    }
-
-    if (locationError.code === 3) {
-      return "Your location request took too long. Please check your GPS and internet connection, then try again.";
-    }
-
-    return "Unable to access your current location. Please try again.";
+    setSosError("");
+    setShowSosConfirmation(true);
   };
 
-  // Stop browser tracking and backend session
-  const stopTracking = async () => {
-    if (stoppingRef.current) return;
+  // CANCEL BEFORE CREATING INCIDENT
+  const cancelSosConfirmation = () => {
+    setShowSosConfirmation(false);
+    touchStartXRef.current = null;
+  };
 
-    stoppingRef.current = true;
+  // SWIPE GESTURE
+  const handleTouchStart = (event) => {
+    touchStartXRef.current = event.changedTouches[0].clientX;
+  };
 
-    if (watchIdRef.current !== null) {
-      navigator.geolocation?.clearWatch(watchIdRef.current);
-      watchIdRef.current = null;
-    }
+  const handleTouchEnd = (event) => {
+    if (touchStartXRef.current === null) return;
 
-    setTracking(false);
-    setTrackingMessage("Stopping location session...");
+    const endX = event.changedTouches[0].clientX;
+    const difference = endX - touchStartXRef.current;
 
-    const sessionId = sessionIdRef.current;
+    touchStartXRef.current = null;
 
-    try {
-      if (sessionId) {
-        await locationAPI(
-          `/api/location/stop/${sessionId}`,
-          "PUT"
-        );
-      }
-
-      sessionIdRef.current = null;
-
-      // Shared links become unusable when the session ends
-      setShareLinks([]);
-      setShareMessage("");
-      setShareError("");
-
-      if (mountedRef.current) {
-        setTrackingMessage(
-          "Location session stopped successfully. Your temporary sharing links are no longer active."
-        );
-        setError("");
-      }
-    } catch (err) {
-      if (mountedRef.current) {
-        setError(
-          `Browser tracking has stopped, but the backend could not confirm session closure: ${err.message}`
-        );
-        setTrackingMessage("");
-      }
-    } finally {
-      stoppingRef.current = false;
+    if (difference > 80) {
+      setShowSosConfirmation(false);
+      activateSOS();
+    } else if (difference < -80) {
+      cancelSosConfirmation();
     }
   };
 
-  // Request current location
-  const getCurrentLocation = () => {
+  // ACTIVATE SOS AFTER CONFIRMATION
+  const activateSOS = () => {
+    if (
+      sosLoading ||
+      isRestoringIncident ||
+      incidentStatusCheckFailed ||
+      isIncidentOpen ||
+      sosRequestLockRef.current
+    ) {
+      return;
+    }
+
+    if (!localStorage.getItem("token")) {
+      setSosError(
+        "Please log in again before activating SOS."
+      );
+      return;
+    }
+
     if (!navigator.geolocation) {
-      setError("Your browser does not support location access.");
+      setSosError(
+        "Your browser does not support location access."
+      );
       return;
     }
 
     if (!window.isSecureContext) {
-      setError("Location access requires a secure HTTPS connection.");
+      setSosError(
+        "Location access requires a secure HTTPS connection."
+      );
       return;
     }
 
-    const requestId = ++requestIdRef.current;
+    // Immediate lock prevents rapid repeated clicks.
+    sosRequestLockRef.current = true;
 
-    setLoading(true);
-    setError("");
-    setTrackingMessage("");
+    setSosLoading(true);
+    setSosError("");
+    setShareLinkError("");
+    setShareLinks([]);
 
     navigator.geolocation.getCurrentPosition(
-      (position) => {
-        if (
-          !mountedRef.current ||
-          requestId !== requestIdRef.current
-        ) return;
+      async (position) => {
+        let sessionId = null;
 
-        updateLocationOnPage(position);
-        setLoading(false);
+        try {
+          if (!mountedRef.current) return;
+
+          const location = {
+            latitude: position.coords.latitude,
+            longitude: position.coords.longitude,
+            accuracy: position.coords.accuracy
+          };
+
+          // STEP 1: START LOCATION SESSION
+          const sessionResult = await sosAPI(
+            "/api/location/start",
+            "POST",
+            location
+          );
+
+          sessionId = sessionResult.session?._id;
+
+          if (!sessionId) {
+            throw new Error(
+              "The backend did not return a location session ID."
+            );
+          }
+
+          sessionIdRef.current = sessionId;
+
+          if (!mountedRef.current) {
+            await sosAPI(
+              `/api/location/stop/${sessionId}`,
+              "PUT"
+            ).catch(() => {});
+
+            return;
+          }
+
+          // STEP 2: START LIVE LOCATION TRACKING
+          const watchId = navigator.geolocation.watchPosition(
+            async (updatedPosition) => {
+              if (!mountedRef.current) return;
+
+              try {
+                await updateLiveLocation(
+                  updatedPosition,
+                  sessionId
+                );
+              } catch (error) {
+                console.error(
+                  "Live location update error:",
+                  error
+                );
+              }
+            },
+            (error) => {
+              console.error(
+                "Location tracking error:",
+                error
+              );
+
+              if (mountedRef.current) {
+                setSosError(
+                  "Your emergency is active, but live location tracking was interrupted."
+                );
+              }
+            },
+            {
+              enableHighAccuracy: true,
+              maximumAge: 5000,
+              timeout: 30000
+            }
+          );
+
+          watchIdRef.current = watchId;
+
+          // STEP 3: CREATE EMERGENCY INCIDENT
+          const emergencyResult = await sosAPI(
+            `/api/emergency/create/${sessionId}`,
+            "POST"
+          );
+
+          const incident = emergencyResult.incident;
+
+          if (!incident?.id) {
+            throw new Error(
+              "The backend did not return an incident ID."
+            );
+          }
+
+          incidentIdRef.current = incident.id;
+
+          if (mountedRef.current) {
+            setActiveIncident(incident);
+
+            setShareLinks(
+              emergencyResult.shareLinks || []
+            );
+
+            setShareLinkError(
+              emergencyResult.shareLinkError || ""
+            );
+
+            setNotificationResults(
+              emergencyResult.notifications || {
+                emergencyContacts: [],
+                volunteers: []
+              }
+            );
+          }
+
+        } catch (error) {
+          console.error("SOS activation error:", error);
+
+          // A network interruption can happen after the server has already
+          // created the incident. Check the server before stopping the session.
+          let recoveredIncident = null;
+          let recoveredSession = null;
+
+          try {
+            const recoveryResult = await sosAPI(
+              "/api/emergency/active",
+              "GET"
+            );
+
+            if (recoveryResult.incident) {
+              recoveredIncident = recoveryResult.incident;
+              recoveredSession = recoveryResult.locationSession;
+            }
+          } catch (recoveryError) {
+            console.error(
+              "Unable to verify incident after activation error:",
+              recoveryError
+            );
+          }
+
+          if (recoveredIncident) {
+            const recoveredId =
+              recoveredIncident._id || recoveredIncident.id;
+
+            const recoveredSessionId =
+              recoveredSession?._id ||
+              recoveredIncident.locationSession?._id ||
+              recoveredIncident.locationSession;
+
+            incidentIdRef.current = recoveredId;
+
+            if (recoveredSessionId && recoveredSession?.isActive) {
+              sessionIdRef.current = recoveredSessionId;
+              resumeLocationTracking(recoveredSessionId);
+            } else {
+              sessionIdRef.current = null;
+            }
+
+            if (mountedRef.current) {
+              setActiveIncident({
+                ...recoveredIncident,
+                id: recoveredId
+              });
+
+              setWasIncidentRestored(true);
+
+              setSosError(
+                recoveredSession?.isActive
+                  ? "An emergency incident is already active. Its status has been restored below."
+                  : "An emergency incident is already active, but its location session is not active. Do not create another SOS. Please contact your trusted contacts or local emergency services."
+              );
+            }
+          } else {
+            clearLocationTracking();
+
+            // Stop only when the server confirms that no incident uses this session.
+            if (sessionId) {
+              await sosAPI(
+                `/api/location/stop/${sessionId}`,
+                "PUT"
+              ).catch((stopError) => {
+                console.error(
+                  "Unable to stop failed session:",
+                  stopError
+                );
+              });
+            }
+
+            sessionIdRef.current = null;
+
+            if (mountedRef.current) {
+              setSosError(error.message);
+            }
+          }
+
+        } finally {
+          sosRequestLockRef.current = false;
+
+          if (mountedRef.current) {
+            setSosLoading(false);
+          }
+        }
       },
-      (firstError) => {
-        if (
-          !mountedRef.current ||
-          requestId !== requestIdRef.current
-        ) return;
+      (error) => {
+        let message =
+          "Unable to access your current location.";
 
-        if (firstError.code === 1) {
-          setError(getLocationError(firstError));
-          setPermissionStatus("Location access denied");
-          setLoading(false);
-          return;
+        if (error.code === 1) {
+          message =
+            "Location permission was denied. Please allow location access in your browser.";
+        } else if (error.code === 2) {
+          message =
+            "Your device could not determine your location.";
+        } else if (error.code === 3) {
+          message =
+            "The location request timed out. Please try again.";
         }
 
-        navigator.geolocation.getCurrentPosition(
-          (position) => {
-            if (
-              !mountedRef.current ||
-              requestId !== requestIdRef.current
-            ) return;
+        sosRequestLockRef.current = false;
 
-            updateLocationOnPage(position);
-            setLoading(false);
-          },
-          (secondError) => {
-            if (
-              !mountedRef.current ||
-              requestId !== requestIdRef.current
-            ) return;
-
-            setError(getLocationError(secondError));
-            setLoading(false);
-          },
-          {
-            enableHighAccuracy: true,
-            timeout: 30000,
-            maximumAge: 10000
-          }
-        );
+        if (mountedRef.current) {
+          setSosError(message);
+          setSosLoading(false);
+        }
       },
       {
-        enableHighAccuracy: false,
-        timeout: 12000,
-        maximumAge: 60000
+        enableHighAccuracy: true,
+        timeout: 30000,
+        maximumAge: 5000
       }
     );
   };
 
-  // Start backend session and live browser updates
-  const startTracking = async () => {
-    if (!locationRef.current) {
-      setError("Please detect your current location first.");
-      return;
-    }
+  // KEEP THE WOMAN'S INCIDENT STATUS SYNCHRONIZED WITH THE SERVER.
+  useEffect(() => {
+    const incidentId =
+      activeIncident?.id || activeIncident?._id;
 
-    if (!navigator.geolocation) {
-      setError("Your browser does not support location access.");
-      return;
-    }
+    if (!incidentId) return;
 
-    if (!window.isSecureContext) {
-      setError("Location tracking requires HTTPS.");
-      return;
-    }
+    let cancelled = false;
 
-    if (watchIdRef.current !== null || sessionIdRef.current) {
-      return;
-    }
+    const refreshIncidentStatus = async () => {
+      try {
+        const result = await sosAPI(
+          `/api/emergency/${incidentId}`,
+          "GET"
+        );
 
-    setError("");
-    setShareError("");
-    setShareMessage("");
-    setShareLinks([]);
-    setTrackingMessage("Starting secure location session...");
-
-    try {
-      const result = await locationAPI(
-        "/api/location/start",
-        "POST",
-        locationRef.current
-      );
-
-      const sessionId = result.session?._id;
-
-      if (!sessionId) {
-        throw new Error("The backend did not return a session ID.");
-      }
-
-      if (!mountedRef.current) {
-        const token = getAuthToken();
-
-        fetch(`/api/location/stop/${sessionId}`, {
-          method: "PUT",
-          headers: {
-            Authorization: `Bearer ${token}`
-          },
-          keepalive: true
-        }).catch(() => {});
-
-        return;
-      }
-
-      sessionIdRef.current = sessionId;
-
-      setTracking(true);
-      setTrackingMessage(
-        "Location session started. Sending live updates to the server."
-      );
-
-      // Watch for changes in device location
-      const watchId = navigator.geolocation.watchPosition(
-        async (position) => {
-          if (
-            !mountedRef.current ||
-            !sessionIdRef.current
-          ) return;
-
-          const newLocation = updateLocationOnPage(position);
-
-          try {
-            await locationAPI(
-              `/api/location/update/${sessionIdRef.current}`,
-              "PUT",
-              newLocation
-            );
-
-            if (mountedRef.current) {
-              setTrackingMessage(
-                "Your live location is being updated on the server."
-              );
-            }
-          } catch (err) {
-            if (mountedRef.current) {
-              setError(
-                `Location detected, but server update failed: ${err.message}`
-              );
-              setTrackingMessage(
-                "Your latest location has not been confirmed by the server."
-              );
-            }
-          }
-        },
-        (locationError) => {
-          if (!mountedRef.current) return;
-
-          setError(getLocationError(locationError));
-          setTrackingMessage("Location tracking was interrupted.");
-
-          if (watchIdRef.current !== null) {
-            navigator.geolocation.clearWatch(watchIdRef.current);
-            watchIdRef.current = null;
-          }
-
-          setTracking(false);
-
-          const failedSessionId = sessionIdRef.current;
-
-          if (failedSessionId) {
-            locationAPI(
-              `/api/location/stop/${failedSessionId}`,
-              "PUT"
-            )
-              .then(() => {
-                sessionIdRef.current = null;
-                setShareLinks([]);
-                setShareMessage("");
-              })
-              .catch((err) => {
-                if (mountedRef.current) {
-                  setError(
-                    `Tracking stopped, but the server session could not be closed: ${err.message}`
-                  );
-                }
-              });
-          }
-        },
-        {
-          enableHighAccuracy: true,
-          timeout: 30000,
-          maximumAge: 5000
+        if (
+          cancelled ||
+          !mountedRef.current ||
+          !result.incident
+        ) {
+          return;
         }
+
+        const latestIncident = result.incident;
+
+        setActiveIncident(previous => ({
+          ...(previous || {}),
+          ...latestIncident,
+          id: latestIncident._id ||
+            latestIncident.id ||
+            incidentId,
+          assignments:
+            result.assignments ||
+            latestIncident.assignments ||
+            []
+        }));
+
+        if (
+          ["resolved", "cancelled"].includes(
+            latestIncident.status
+          )
+        ) {
+          clearLocationTracking();
+          sessionIdRef.current = null;
+          incidentIdRef.current = null;
+        }
+      } catch (error) {
+        console.error(
+          "Incident status refresh error:",
+          error
+        );
+      }
+    };
+
+    refreshIncidentStatus();
+
+    const intervalId = setInterval(
+      refreshIncidentStatus,
+      5000
+    );
+
+    return () => {
+      cancelled = true;
+      clearInterval(intervalId);
+    };
+  }, [
+    activeIncident?.id,
+    activeIncident?._id,
+    clearLocationTracking,
+    sosAPI
+  ]);
+
+  // CANCEL ACTIVE EMERGENCY
+  const cancelSOS = async () => {
+    if (!incidentIdRef.current || sosLoading) return;
+
+    const confirmed = window.confirm(
+      "Are you sure you want to cancel this emergency incident?"
+    );
+
+    if (!confirmed) return;
+
+    setSosLoading(true);
+    setSosError("");
+
+    try {
+      await sosAPI(
+        `/api/emergency/cancel/${incidentIdRef.current}`,
+        "PUT"
       );
 
-      watchIdRef.current = watchId;
+      clearLocationTracking();
 
-    } catch (err) {
-      setError(err.message);
-      setTrackingMessage("");
-      setTracking(false);
       sessionIdRef.current = null;
-    }
-  };
+      incidentIdRef.current = null;
 
-  // Generate temporary links for saved emergency contacts
-  const generateShareLinks = async () => {
-    const sessionId = sessionIdRef.current;
+      setActiveIncident(null);
+      setShareLinks([]);
+      setShareLinkError("");
 
-    if (!tracking || !sessionId) {
-      setShareError("Please start live location updates first.");
-      return;
-    }
+      setNotificationResults({
+        emergencyContacts: [],
+        volunteers: []
+      });
 
-    if (contacts.length === 0) {
-      setShareError("Please add an emergency contact first.");
-      return;
-    }
+      setWasIncidentRestored(false);
+      setCopiedIndex(null);
 
-    setGeneratingLinks(true);
-    setShareError("");
-    setShareMessage("");
-    setShareLinks([]);
-
-    try {
-      const result = await locationAPI(
-        `/api/location-share/create/${sessionId}`,
-        "POST"
-      );
-
-      const generatedLinks = (result.shareLinks || []).map((item) => ({
-        ...item,
-        url: `${window.location.origin}/shared-location/${item.accessToken}`
-      }));
-
-      setShareLinks(generatedLinks);
-      setShareMessage(
-        result.message || "Temporary location links created successfully."
-      );
-    } catch (err) {
-      setShareError(err.message);
+    } catch (error) {
+      setSosError(error.message);
     } finally {
-      setGeneratingLinks(false);
+      setSosLoading(false);
     }
   };
 
-  // Copy a generated link
-  const copyShareLink = async (url, index) => {
+  // COPY EMERGENCY MESSAGE
+  const copyEmergencyMessage = async (message, index) => {
     try {
-      await navigator.clipboard.writeText(url);
+      await navigator.clipboard.writeText(message);
 
       setCopiedIndex(index);
 
       setTimeout(() => {
-        setCopiedIndex((current) =>
-          current === index ? null : current
-        );
+        if (mountedRef.current) {
+          setCopiedIndex(current =>
+            current === index ? null : current
+          );
+        }
       }, 2000);
+
     } catch {
-      setShareError(
-        "Unable to copy the link automatically. Please copy it manually."
+      setSosError(
+        "Unable to copy the message automatically. Please copy it manually."
       );
     }
   };
 
-  const formatLastUpdated = () => {
-    if (!lastUpdated) return "Not available yet";
+  // CLEAN UP BROWSER TRACKING ON UNMOUNT
+  useEffect(() => {
+    mountedRef.current = true;
 
-    return lastUpdated.toLocaleTimeString([], {
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit"
-    });
-  };
-
-  const formatExpiry = (date) => {
-    if (!date) return "2 hours after creation";
-
-    return new Date(date).toLocaleString([], {
-      dateStyle: "medium",
-      timeStyle: "short"
-    });
-  };
+    return () => {
+      mountedRef.current = false;
+      clearLocationTracking();
+    };
+  }, [clearLocationTracking]);
 
   return (
-    <div className="min-h-screen bg-[#fffaf7] text-gray-800">
+    <div className="min-h-screen w-full overflow-x-hidden bg-[#fffaf7] text-gray-800">
 
       {/* NAVBAR */}
-      <nav className="bg-white border-b border-pink-100 shadow-sm">
-        <div className="max-w-6xl mx-auto px-4 sm:px-8 py-3">
-          <BrandHeader />
-        </div>
-      </nav>
+      <nav className="sticky top-0 z-40 bg-[#5b0920] text-white shadow-lg">
 
-      <main className="max-w-6xl mx-auto px-4 sm:px-8 py-5 sm:py-10">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 md:px-10 py-4">
 
-        {/* BACK BUTTON */}
-        <Link
-          to="/dashboard"
-          className="inline-flex items-center gap-2 text-sm font-semibold text-[#91385d] hover:underline mb-5"
-        >
-          <ArrowLeft size={18} />
-          Back to Dashboard
-        </Link>
+          <div className="flex items-center justify-between gap-3">
 
-        {/* PAGE HEADING */}
-        <section className="mb-5 sm:mb-7">
-          <p className="text-xs font-semibold tracking-widest text-[#a46a77]">
-            YOUR LOCATION, YOUR CONTROL
-          </p>
+            <BrandHeader dark compact />
 
-          <h2 className="text-2xl sm:text-4xl font-bold text-[#5b0920] mt-2">
-            Location Sharing
-          </h2>
+            {/* DESKTOP NAVIGATION */}
+            <div className="hidden lg:flex items-center gap-6 text-sm font-medium text-white">
 
-          <p className="text-sm sm:text-base text-gray-500 mt-2 max-w-2xl leading-6">
-            Access your current location, view it on the map, and
-            securely share temporary access with your trusted contacts.
-          </p>
-        </section>
 
-        {/* LOCATION STATUS AND CONTROLS */}
-        <section className="bg-white border border-pink-100 rounded-2xl sm:rounded-3xl shadow-sm p-4 sm:p-7">
+              <Link to="/profile" className="hover:text-[#f2dba8] transition">
+                My Profile
+              </Link>
 
-          <div className="flex items-start gap-3">
-            <div className="w-11 h-11 shrink-0 rounded-xl bg-[#fbeaf0] flex items-center justify-center text-[#91385d]">
-              <MapPin size={23} />
+              <Link to="/contacts" className="hover:text-[#f2dba8] transition">
+                My Contacts
+              </Link>
+
+              <a href="#support" className="hover:text-[#f2dba8] transition">
+                Help & Support
+              </a>
+
             </div>
 
-            <div className="flex-1 min-w-0">
-              <h3 className="text-base sm:text-lg font-bold text-[#5b0920]">
-                Your Current Location
-              </h3>
-
-              <p className="text-xs sm:text-sm text-gray-500 mt-1">
-                Allow location access to find your current position.
-              </p>
-            </div>
-          </div>
-
-          {/* PERMISSION STATUS */}
-          <div className="mt-4 bg-[#fffaf7] border border-[#f2e5e3] rounded-xl p-3 flex items-center gap-2">
-            <ShieldCheck
-              size={19}
-              className="text-[#91385d] shrink-0"
-            />
-
-            <div className="min-w-0">
-              <p className="text-xs text-gray-500">
-                Browser permission status
-              </p>
-
-              <p className="text-sm font-semibold text-[#5b0920] break-words">
-                {permissionStatus}
-              </p>
-            </div>
-          </div>
-
-          {/* LOCATION BUTTONS */}
-          <div className="flex flex-col sm:flex-row gap-3 mt-5">
+            {/* DESKTOP LOGOUT */}
             <button
-              onClick={getCurrentLocation}
-              disabled={loading || tracking}
-              className="w-full sm:flex-1 inline-flex items-center justify-center gap-2 bg-[#91385d] text-white px-5 py-3 rounded-xl font-semibold hover:bg-[#702746] disabled:opacity-60 transition"
+              onClick={handleLogout}
+              className="hidden lg:flex items-center gap-2 bg-white/10 text-white px-5 py-2.5 rounded-full hover:bg-white/20 transition"
             >
-              {loading ? (
-                <RefreshCw size={19} className="animate-spin" />
-              ) : (
-                <LocateFixed size={19} />
-              )}
-
-              {loading
-                ? "Finding your location..."
-                : location
-                  ? "Refresh My Location"
-                  : "Use My Current Location"}
+              <LogOut size={17} />
+              Logout
             </button>
 
-            {!tracking ? (
-              <button
-                onClick={startTracking}
-                disabled={!location || loading}
-                className="w-full sm:flex-1 inline-flex items-center justify-center gap-2 border border-[#91385d] text-[#91385d] px-5 py-3 rounded-xl font-semibold hover:bg-[#fbeaf0] disabled:opacity-40 disabled:cursor-not-allowed transition"
-              >
-                <Navigation size={18} />
-                Start Live Updates
-              </button>
-            ) : (
-              <button
-                onClick={stopTracking}
-                className="w-full sm:flex-1 inline-flex items-center justify-center gap-2 bg-red-50 border border-red-200 text-red-700 px-5 py-3 rounded-xl font-semibold hover:bg-red-100 transition"
-              >
-                <CircleStop size={19} />
-                Stop Live Updates
-              </button>
-            )}
-          </div>
-
-          {/* ERROR MESSAGE */}
-          {error && (
-            <div
-              role="alert"
-              className="mt-4 flex items-start gap-2 bg-red-50 border border-red-100 text-red-700 rounded-xl p-3 sm:p-4 text-sm leading-6"
+            {/* MOBILE MENU BUTTON */}
+            <button
+              onClick={() => setMenuOpen(!menuOpen)}
+              aria-label="Toggle navigation menu"
+              aria-expanded={menuOpen}
+              className="lg:hidden p-2 text-white rounded-lg hover:bg-white/10"
             >
-              <AlertCircle
-                size={19}
-                className="shrink-0 mt-0.5"
-              />
-              <p>{error}</p>
-            </div>
-          )}
+              {menuOpen ? <X size={27} /> : <Menu size={27} />}
+            </button>
 
-          {/* TRACKING STATUS */}
-          {trackingMessage && (
-            <div className="mt-4 flex items-start gap-2 bg-[#f0f8f1] border border-green-100 text-green-800 rounded-xl p-3 text-sm">
-              <Signal size={18} className="shrink-0 mt-0.5" />
-              <p>{trackingMessage}</p>
-            </div>
-          )}
-
-          {/* LOCATION DETAILS */}
-          {location && (
-            <div className="mt-5 grid grid-cols-1 sm:grid-cols-3 gap-3">
-
-              <LocationDetail
-                label="Latitude"
-                value={location.latitude.toFixed(6)}
-              />
-
-              <LocationDetail
-                label="Longitude"
-                value={location.longitude.toFixed(6)}
-              />
-
-              <LocationDetail
-                label="Accuracy"
-                value={`Approximately ${Math.round(location.accuracy)} metres`}
-              />
-
-            </div>
-          )}
-
-          {/* LAST UPDATED */}
-          <div className="mt-4 flex items-center gap-2 text-xs text-gray-500">
-            <Clock size={15} />
-            Last updated: {formatLastUpdated()}
           </div>
+
+          {/* MOBILE MENU */}
+          {menuOpen && (
+
+            <div className="lg:hidden mt-4 pt-4 pb-3 border-t border-white/20 flex flex-col gap-1">
+
+              <MobileLink
+                to="/dashboard"
+                icon={<LayoutDashboard size={19} />}
+                onClick={closeMenu}
+              >
+                Dashboard
+              </MobileLink>
+
+              <MobileLink
+                to="/profile"
+                icon={<UserRound size={19} />}
+                onClick={closeMenu}
+              >
+                My Profile
+              </MobileLink>
+
+              <MobileLink
+                to="/contacts"
+                icon={<Phone size={19} />}
+                onClick={closeMenu}
+              >
+                My Contacts
+              </MobileLink>
+
+              <MobileAnchor
+                href="#support"
+                icon={<Headset size={19} />}
+                onClick={closeMenu}
+              >
+                Help & Support
+              </MobileAnchor>
+
+              <button
+                onClick={handleLogout}
+                className="flex items-center gap-3 text-left px-4 py-3 mt-2 rounded-xl text-white font-semibold hover:bg-white/10"
+              >
+                <LogOut size={19} />
+                Logout
+              </button>
+
+            </div>
+
+          )}
+
+        </div>
+
+      </nav>
+
+      {/* MAIN CONTENT */}
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 md:px-10 py-6 sm:py-8">
+
+        {/* WELCOME */}
+        <section className="mb-6 sm:mb-8">
+
+          <p className="text-xs sm:text-sm text-[#a46a77] font-semibold tracking-wide">
+            YOUR PERSONAL SAFETY SPACE
+          </p>
+
+          <h2 className="text-2xl sm:text-3xl md:text-4xl font-bold text-[#5b0920] mt-2 break-words">
+            Welcome{user.fullName ? `, ${user.fullName}` : " Back"}!
+          </h2>
+
+          <p className="text-gray-500 text-sm sm:text-base mt-2">
+            Your safety matters. Your support is always important.
+          </p>
 
         </section>
 
-        {/* TRUSTED CONTACT LOCATION SHARING */}
-        <section className="mt-5 sm:mt-7 bg-white border border-pink-100 rounded-2xl sm:rounded-3xl shadow-sm p-4 sm:p-7">
-
-          <div className="flex items-start gap-3">
-            <div className="w-11 h-11 shrink-0 rounded-xl bg-[#fbeaf0] flex items-center justify-center text-[#91385d]">
-              <Users size={23} />
-            </div>
-
-            <div className="flex-1 min-w-0">
-              <h3 className="text-base sm:text-lg font-bold text-[#5b0920]">
-                Share Location with Trusted Contacts
-              </h3>
-
-              <p className="text-xs sm:text-sm text-gray-500 mt-1 leading-5">
-                Generate private, temporary links so your saved
-                emergency contacts can view your live location.
-              </p>
-            </div>
-          </div>
-
-          {/* CONTACT COUNT */}
-          <div className="mt-5 bg-[#fffaf7] border border-[#f2e5e3] rounded-xl p-4">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <p className="text-xs text-gray-500">
-                  Saved emergency contacts
-                </p>
-
-                <p className="text-xl font-bold text-[#5b0920] mt-1">
-                  {contactsLoading ? "Loading..." : contacts.length}
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={loadContacts}
-                disabled={contactsLoading}
-                className="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-[#91385d] hover:underline disabled:opacity-50"
-              >
-                <RefreshCw
-                  size={15}
-                  className={contactsLoading ? "animate-spin" : ""}
-                />
-                Refresh contacts
-              </button>
-            </div>
-          </div>
-
-          {/* CONTACT LIST */}
-          {contactsLoading ? (
-            <p className="text-sm text-gray-500 mt-4">
-              Loading your emergency contacts...
-            </p>
-          ) : contacts.length > 0 ? (
-            <div className="mt-4 space-y-2">
-              {contacts.map((contact) => (
-                <div
-                  key={contact._id}
-                  className="flex items-center gap-3 border border-pink-100 rounded-xl p-3"
-                >
-                  <div className="w-9 h-9 shrink-0 rounded-full bg-[#fbeaf0] flex items-center justify-center text-[#91385d]">
-                    <Users size={17} />
-                  </div>
-
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-[#5b0920]">
-                      {contact.name}
-                    </p>
-
-                    <p className="text-xs text-gray-500">
-                      {contact.phoneNumber}
-                    </p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="mt-4 bg-[#fffaf7] border border-dashed border-[#e8cbd5] rounded-xl p-4 text-center">
-              <p className="text-sm font-semibold text-[#5b0920]">
-                No emergency contacts found
-              </p>
-
-              <p className="text-xs text-gray-500 mt-1">
-                Add trusted contacts before generating location links.
-              </p>
-
-              <Link
-                to="/contacts"
-                className="inline-flex items-center gap-2 mt-3 text-sm font-semibold text-[#91385d] hover:underline"
-              >
-                Add Emergency Contacts
-              </Link>
-            </div>
-          )}
-
-          {/* GENERATE LINKS BUTTON */}
+        {/* DASHBOARD REFRESH - OUTSIDE THE SOS PANEL */}
+        <div className="flex justify-end mb-3">
           <button
             type="button"
-            onClick={generateShareLinks}
-            disabled={
-              !tracking ||
-              generatingLinks ||
-              contactsLoading ||
-              contacts.length === 0
-            }
-            className="w-full mt-5 inline-flex items-center justify-center gap-2 bg-[#91385d] text-white px-5 py-3 rounded-xl font-semibold hover:bg-[#702746] disabled:opacity-40 disabled:cursor-not-allowed transition"
+            onClick={handleDashboardRefresh}
+            disabled={isRestoringIncident}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#d8b2b8] bg-white px-4 py-2.5 text-sm font-semibold text-[#5b0920] shadow-sm transition hover:bg-[#fff3f5] disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {generatingLinks ? (
-              <RefreshCw size={18} className="animate-spin" />
-            ) : (
-              <Share2 size={18} />
-            )}
-
-            {generatingLinks
-              ? "Generating secure links..."
-              : "Generate Location Sharing Links"}
+            <RefreshCw size={16} />
+            Refresh
           </button>
+        </div>
 
-          {!tracking && (
-            <p className="text-xs text-gray-500 text-center mt-2">
-              Start live location updates before generating sharing links.
-            </p>
-          )}
+        {/* SOS SECTION */}
+        <section className="bg-[#5b0920] rounded-3xl px-4 py-7 sm:p-10 text-center shadow-lg">
 
-          {/* SHARE SUCCESS MESSAGE */}
-          {shareMessage && (
-            <div className="mt-4 flex items-start gap-2 bg-green-50 border border-green-100 text-green-800 rounded-xl p-3 text-sm">
-              <Check size={18} className="shrink-0 mt-0.5" />
-              <p>{shareMessage}</p>
-            </div>
-          )}
+          <p className="text-[#f2dba8] font-semibold tracking-widest text-xs sm:text-sm">
+            IN CASE OF EMERGENCY
+          </p>
 
-          {/* SHARE ERROR MESSAGE */}
-          {shareError && (
-            <div
-              role="alert"
-              className="mt-4 flex items-start gap-2 bg-red-50 border border-red-100 text-red-700 rounded-xl p-3 text-sm"
+          <h3 className="text-white text-xl sm:text-2xl md:text-3xl font-bold mt-3">
+            Need help? We're here.
+          </h3>
+
+          <p className="text-pink-100 text-xs sm:text-sm mt-2 max-w-md mx-auto">
+            Reach your trusted support network when you need help.
+          </p>
+
+          {/* SOS BUTTON */}
+          <div className="flex justify-center my-7 sm:my-9">
+
+            <button
+              type="button"
+              onClick={openSosConfirmation}
+              disabled={
+                sosLoading ||
+                isRestoringIncident ||
+                incidentStatusCheckFailed ||
+                isIncidentOpen
+              }
+              aria-label="Open emergency SOS confirmation"
+              className="w-48 h-48 sm:w-56 sm:h-56 md:w-60 md:h-60 shrink-0 rounded-full bg-[#a52e50] border-[8px] sm:border-[10px] border-[#e9bd62] shadow-[0_0_0_8px_rgba(233,189,98,0.15)] flex flex-col items-center justify-center text-white hover:scale-105 active:scale-95 transition duration-200 disabled:opacity-70 disabled:cursor-not-allowed"
             >
-              <AlertCircle size={18} className="shrink-0 mt-0.5" />
-              <p>{shareError}</p>
-            </div>
-          )}
 
-          {/* GENERATED LINKS */}
-          {shareLinks.length > 0 && tracking && (
-            <div className="mt-6">
+              {sosLoading ? (
+                <LoaderCircle size={48} className="animate-spin" />
+              ) : (
+                <Siren
+                  size={48}
+                  className="sm:w-14 sm:h-14"
+                  strokeWidth={1.8}
+                />
+              )}
 
-              <div className="flex items-center gap-2 mb-3">
-                <Link2 size={19} className="text-[#91385d]" />
+              <span className="text-5xl sm:text-6xl font-extrabold mt-2 tracking-wider">
+                SOS
+              </span>
 
-                <h4 className="font-bold text-[#5b0920]">
-                  Your Temporary Sharing Links
-                </h4>
+              <span className="text-[10px] sm:text-xs font-semibold mt-2 tracking-widest">
+                {isRestoringIncident
+                  ? "CHECKING STATUS"
+                  : incidentStatusCheckFailed
+                    ? "CHECK STATUS"
+                    : sosLoading
+                      ? "ACTIVATING..."
+                      : isIncidentOpen
+                        ? "SOS ACTIVE"
+                        : "TAP FOR HELP"}
+              </span>
+
+            </button>
+
+          </div>
+
+          <p className="text-pink-100 text-[11px] sm:text-sm">
+            {isRestoringIncident
+              ? "Checking whether you have an existing emergency..."
+              : incidentStatusCheckFailed
+                ? "Emergency status could not be verified. Refresh the page before trying SOS again."
+                : !activeIncident
+                  ? "Tap SOS and confirm before activating your emergency alert."
+                  : activeIncident.status === "active"
+                    ? "Your emergency alert is active. Nearby support is being contacted."
+                    : activeIncident.status === "acknowledged"
+                      ? "Your emergency has been acknowledged by the response team."
+                      : activeIncident.status === "responding"
+                        ? "Your emergency is marked as responding. Please stay safe."
+                        : activeIncident.status === "resolved"
+                          ? "This emergency has been marked as resolved. You can activate a new SOS if needed."
+                          : activeIncident.status === "cancelled"
+                            ? "This emergency was cancelled. You can activate a new SOS if needed."
+                            : "Your emergency status is being updated."}
+          </p>
+
+        </section>
+
+        {/* SOS ERROR */}
+        {sosError && (
+          <div
+            role="alert"
+            className="mt-5 bg-red-50 border border-red-200 text-red-700 rounded-xl p-4 text-sm"
+          >
+            {sosError}
+          </div>
+        )}
+
+        {/* SOS CONFIRMATION MODAL */}
+        {showSosConfirmation && (
+
+          <div className="fixed inset-0 z-[60] bg-black/65 flex items-center justify-center p-4">
+
+            <div className="bg-white rounded-3xl max-w-md w-full p-5 sm:p-7 shadow-2xl">
+
+              {/* MODAL HEADER */}
+              <div className="text-center">
+
+                <div className="w-16 h-16 rounded-full bg-[#fcebf0] flex items-center justify-center mx-auto">
+                  <ShieldAlert
+                    size={34}
+                    className="text-[#91385d]"
+                  />
+                </div>
+
+                <h3 className="text-2xl font-bold text-[#5b0920] mt-4">
+                  Are you sure?
+                </h3>
+
+                <p className="text-sm text-gray-600 mt-2 leading-6">
+                  You are about to activate an emergency alert through GOVINDRAKSHA.
+                </p>
+
               </div>
 
-              <p className="text-xs text-gray-500 mb-4 leading-5">
-                Copy each link and send it to the corresponding trusted
-                contact. Anyone with a link can view the shared location
-                until the link expires or the session ends.
+              {/* WARNING */}
+              <div className="bg-[#fff4ed] border border-[#f4d8c8] rounded-xl p-4 mt-5">
+
+                <p className="text-sm font-semibold text-[#7b263d]">
+                  Before you confirm
+                </p>
+
+                <p className="text-xs text-gray-600 mt-2 leading-5">
+                  Your current location will be shared through temporary links with your saved emergency contacts. Please confirm only if you need assistance.
+                </p>
+
+              </div>
+
+              {/* SWIPE AREA */}
+              <div
+                className="mt-5 bg-[#f8f1f3] border border-pink-100 rounded-2xl p-4 text-center select-none"
+                onTouchStart={handleTouchStart}
+                onTouchEnd={handleTouchEnd}
+              >
+
+                <p className="text-sm font-semibold text-[#5b0920]">
+                  Swipe to choose
+                </p>
+
+                <div className="flex items-center justify-between mt-4 gap-3">
+
+                  <div className="flex items-center gap-1 text-gray-500 text-xs font-semibold">
+                    <ArrowLeft size={17} />
+                    CANCEL
+                  </div>
+
+                  <div className="flex items-center gap-1 text-[#91385d] text-xs font-semibold">
+                    CONFIRM
+                    <ArrowRight size={17} />
+                  </div>
+
+                </div>
+
+                <p className="text-[11px] text-gray-500 mt-3">
+                  Swipe left to cancel or right to confirm.
+                </p>
+
+              </div>
+
+              {/* ACTION BUTTONS */}
+              <div className="grid grid-cols-2 gap-3 mt-5">
+
+                <button
+                  type="button"
+                  onClick={cancelSosConfirmation}
+                  className="flex items-center justify-center gap-2 bg-gray-100 text-gray-700 py-3 rounded-xl font-semibold text-sm hover:bg-gray-200 transition"
+                >
+                  <X size={17} />
+                  Cancel
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowSosConfirmation(false);
+                    activateSOS();
+                  }}
+                  className="flex items-center justify-center gap-2 bg-[#91385d] text-white py-3 rounded-xl font-semibold text-sm hover:bg-[#702746] transition"
+                >
+                  <ShieldCheck size={17} />
+                  Confirm SOS
+                </button>
+
+              </div>
+
+              <p className="text-[11px] text-center text-gray-400 mt-4">
+                No emergency incident is created until you confirm.
               </p>
 
-              <div className="space-y-4">
+            </div>
+
+          </div>
+
+        )}
+
+        {/* ACTIVE SOS DETAILS */}
+        {activeIncident && (
+
+          <section className="mt-6 bg-white border-2 border-red-200 rounded-2xl p-5 sm:p-7 shadow-sm">
+
+            <div className="flex items-start gap-3">
+
+              <div className="w-12 h-12 shrink-0 rounded-xl bg-red-100 flex items-center justify-center">
+                <Siren size={25} className="text-red-600" />
+              </div>
+
+              <div className="flex-1">
+
+                <h3 className="text-lg font-bold text-red-800">
+                  Emergency Incident Created
+                </h3>
+
+                <p className="text-sm text-gray-600 mt-1">
+                  Your emergency incident has been registered successfully.
+                </p>
+
+                <p className="text-xs text-gray-500 mt-2">
+                  Incident Number: {activeIncident.incidentNumber}
+                </p>
+
+                <p className={`text-sm font-semibold mt-2 ${
+                  activeIncident.status === "resolved"
+                    ? "text-green-700"
+                    : activeIncident.status === "cancelled"
+                      ? "text-gray-600"
+                      : "text-[#91385d]"
+                }`}>
+                  Status: {activeIncident.status}
+                </p>
+
+                {(activeIncident.assignments || [])
+                  .filter(item =>
+                    ["accepted", "responding", "completed"].includes(item.status)
+                  )
+                  .map(item => {
+                    const responder = item.responder || {};
+                    const responderUser = responder.user || responder;
+
+                    return (
+                      <div
+                        key={item._id}
+                        className="mt-3 rounded-lg bg-green-50 border border-green-100 p-3"
+                      >
+                        <p className="text-sm font-semibold text-green-800">
+                          {item.status === "completed"
+                            ? "Volunteer assignment completed"
+                            : "A volunteer has accepted your emergency"}
+                        </p>
+
+                        <p className="text-sm text-green-800 mt-1">
+                          {responderUser.fullName ||
+                            responder.fullName ||
+                            "Assigned volunteer"}
+                        </p>
+
+                        {item.acceptedAt && (
+                          <p className="text-xs text-green-700 mt-1">
+                            Accepted at: {new Date(item.acceptedAt).toLocaleString()}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+
+              </div>
+
+            </div>
+
+            {/* CONTACT MESSAGES */}
+            <div className="mt-6 border-t border-gray-200 pt-5">
+
+              <h4 className="font-bold text-[#5b0920]">
+                Trusted Contact Messages
+              </h4>
+
+              <p className="text-xs text-gray-500 mt-2 leading-5">
+                GOVINDRAKSHA attempts automatic SMS and WhatsApp delivery when the corresponding Twilio settings are configured. Check the delivery results below. You can also copy a message as a fallback.
+              </p>
+
+              {shareLinkError && (
+                <p className="text-sm text-red-600 mt-3">
+                  {shareLinkError}
+                </p>
+              )}
+
+              {wasIncidentRestored && shareLinks.length === 0 && (
+                <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-xl p-3 mt-3">
+                  This incident was restored after a page refresh. For security, previously generated private location links are not displayed again. Your contacts should use the original message they received.
+                </p>
+              )}
+
+              {!wasIncidentRestored && shareLinks.length === 0 && !shareLinkError && (
+                <p className="text-sm text-gray-500 mt-3">
+                  No emergency contacts were available for link generation. You can add contacts from the Emergency Contacts page.
+                </p>
+              )}
+
+              {notificationResults.emergencyContacts?.length > 0 && (
+                <div className="mt-4 rounded-xl border border-[#f0e2df] bg-[#fffaf7] p-4">
+
+                  <h5 className="text-sm font-bold text-[#5b0920]">
+                    Automatic notification results
+                  </h5>
+
+                  <div className="mt-3 space-y-3">
+
+                    {notificationResults.emergencyContacts.map((item, index) => (
+                      <div
+                        key={`${item.phoneNumber}-${index}`}
+                        className="text-xs"
+                      >
+
+                        <p className="font-semibold text-gray-700">
+                          {item.contactName || item.phoneNumber}
+                        </p>
+
+                        <div className="flex flex-wrap gap-2 mt-1">
+
+                          {(item.channels || []).map((channel, channelIndex) => (
+                            <span
+                              key={`${channel.channel}-${channelIndex}`}
+                              className={`rounded-full px-2.5 py-1 ${
+                                channel.status === "submitted"
+                                  ? "bg-green-100 text-green-800"
+                                  : channel.status === "failed"
+                                    ? "bg-red-100 text-red-800"
+                                    : "bg-amber-100 text-amber-800"
+                              }`}
+                            >
+                              {channel.channel?.toUpperCase()}: {channel.status}
+                            </span>
+                          ))}
+
+                        </div>
+
+                        <p className="text-gray-500 mt-1">
+                          Submitted means the provider accepted the request; it does not confirm delivery to the recipient.
+                        </p>
+
+                      </div>
+                    ))}
+
+                  </div>
+
+                </div>
+              )}
+
+              <div className="space-y-4 mt-4">
+
                 {shareLinks.map((item, index) => (
+
                   <div
                     key={`${item.contactPhone}-${index}`}
-                    className="border border-pink-100 rounded-xl p-4 bg-[#fffaf7]"
+                    className="border border-pink-100 rounded-xl p-4"
                   >
 
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div>
-                        <p className="font-bold text-sm text-[#5b0920]">
-                          {item.contactName}
-                        </p>
+                    <p className="font-semibold text-sm text-[#5b0920]">
+                      {item.contactName}
+                    </p>
 
-                        <p className="text-xs text-gray-500 mt-1">
-                          {item.contactPhone}
-                        </p>
-                      </div>
+                    <p className="text-xs text-gray-500 mt-1">
+                      {item.contactPhone}
+                    </p>
 
-                      <span className="text-[10px] font-semibold bg-green-50 text-green-700 px-2.5 py-1 rounded-full">
-                        Active link
-                      </span>
-                    </div>
+                    <p className="text-xs text-gray-600 mt-3 break-words leading-5">
+                      {item.message}
+                    </p>
 
-                    <div className="mt-3 bg-white border border-pink-100 rounded-lg p-3">
-                      <p className="text-xs text-gray-600 break-all leading-5">
-                        {item.url}
-                      </p>
-                    </div>
+                    {item.shareUrl && (
+                      <a
+                        href={item.shareUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="block text-xs text-[#91385d] underline mt-2 break-all"
+                      >
+                        View temporary location link
+                      </a>
+                    )}
 
                     <button
                       type="button"
-                      onClick={() => copyShareLink(item.url, index)}
-                      className="w-full mt-3 inline-flex items-center justify-center gap-2 bg-[#91385d] text-white px-4 py-2.5 rounded-lg text-sm font-semibold hover:bg-[#702746] transition"
+                      onClick={() =>
+                        copyEmergencyMessage(item.message, index)
+                      }
+                      className="w-full mt-3 bg-[#91385d] text-white py-2.5 rounded-lg text-sm font-semibold hover:bg-[#702746] transition"
                     >
                       {copiedIndex === index ? (
-                        <>
-                          <Check size={17} />
-                          Link Copied
-                        </>
+                        <span className="inline-flex items-center gap-2">
+                          <CheckCircle size={16} />
+                          Message Copied
+                        </span>
                       ) : (
-                        <>
-                          <Copy size={17} />
-                          Copy Link
-                        </>
+                        <span className="inline-flex items-center gap-2">
+                          <Copy size={16} />
+                          Copy Emergency Message
+                        </span>
                       )}
                     </button>
 
-                    <p className="text-[11px] text-gray-500 mt-2">
-                      Expires: {formatExpiry(item.expiresAt)}
-                    </p>
-
                   </div>
+
                 ))}
+
               </div>
 
             </div>
-          )}
 
-        </section>
+            {/* CANCEL ONLY WHILE THE INCIDENT IS OPEN */}
+            {isIncidentOpen && (
+              <>
 
-        {/* MAP */}
-        <section className="mt-5 sm:mt-7 bg-white border border-pink-100 rounded-2xl sm:rounded-3xl shadow-sm p-3 sm:p-6">
-
-          <div className="mb-3 sm:mb-4">
-            <h3 className="text-base sm:text-lg font-bold text-[#5b0920]">
-              Location Map
-            </h3>
-
-            <p className="text-xs sm:text-sm text-gray-500 mt-1">
-              {location
-                ? "Your detected position is shown below."
-                : "Your map will appear here after your location is detected."}
-            </p>
-          </div>
-
-          {location ? (
-            <div className="h-[300px] sm:h-[450px] rounded-xl overflow-hidden relative z-0">
-
-              <MapContainer
-                center={[
-                  location.latitude,
-                  location.longitude
-                ]}
-                zoom={16}
-                scrollWheelZoom={true}
-                className="h-full w-full"
-              >
-
-                <MapUpdater location={location} />
-
-                <TileLayer
-                  attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-                  url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-                />
-
-                <Marker
-                  position={[
-                    location.latitude,
-                    location.longitude
-                  ]}
+                <button
+                  type="button"
+                  onClick={cancelSOS}
+                  disabled={sosLoading}
+                  className="w-full mt-6 bg-red-600 text-white py-3 rounded-xl font-semibold hover:bg-red-700 disabled:opacity-50 transition"
                 >
-                  <Popup>
-                    Your current location
-                  </Popup>
-                </Marker>
+                  {sosLoading ? "Please wait..." : "Cancel Emergency"}
+                </button>
 
-                <Circle
-                  center={[
-                    location.latitude,
-                    location.longitude
-                  ]}
-                  radius={location.accuracy}
-                  pathOptions={{
-                    color: "#91385d",
-                    fillColor: "#d98ba8",
-                    fillOpacity: 0.15
-                  }}
-                />
+                <p className="text-xs text-gray-500 text-center mt-3">
+                  Cancelling will close the incident and stop its location session.
+                </p>
 
-              </MapContainer>
-            </div>
-          ) : (
-            <div className="h-[240px] sm:h-[350px] bg-[#fffaf7] border border-dashed border-[#e8cbd5] rounded-xl flex flex-col items-center justify-center text-center px-5">
+              </>
+            )}
 
-              <div className="w-14 h-14 rounded-full bg-[#fbeaf0] flex items-center justify-center text-[#91385d]">
-                <Crosshair size={27} />
+          </section>
+
+        )}
+
+        {/* SAFETY TOOLS */}
+        <section
+          id="safety-tools"
+          className="mt-7 sm:mt-8 scroll-mt-28"
+        >
+
+          <h3 className="text-xl font-bold text-[#5b0920] mb-4">
+            Your Safety Tools
+          </h3>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 gap-4 sm:gap-5">
+
+            {/* EMERGENCY CONTACTS */}
+            <Link
+              to="/contacts"
+              className="block rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#91385d] focus:ring-offset-2"
+            >
+
+              <div className="h-full bg-[#fff9f6] rounded-2xl p-5 sm:p-6 border border-[#dfc0c2] shadow-md hover:shadow-lg hover:border-[#b77b87] transition">
+
+                <div className="flex items-center justify-between">
+
+                  <div className="w-12 h-12 rounded-xl bg-[#f5dce4] flex items-center justify-center">
+                    <Users size={24} className="text-[#91385d]" />
+                  </div>
+
+                  <span className="text-[10px] sm:text-xs bg-[#fff4e2] text-[#95651b] px-3 py-1 rounded-full">
+                    Emergency support
+                  </span>
+
+                </div>
+
+                <h3 className="font-bold text-lg mt-4 text-[#5b0920]">
+                  Emergency Contacts
+                </h3>
+
+                <p className="text-gray-700 text-sm mt-2 leading-6">
+                  Add trusted people who can receive your emergency alerts.
+                </p>
+
+                <div className="flex items-center gap-2 mt-4 text-[#91385d] font-semibold text-sm">
+                  <Phone size={16} />
+                  Multiple trusted contacts
+                </div>
+
+                <div className="flex justify-end mt-3 text-[#91385d]">
+                  <ChevronRight size={20} />
+                </div>
+
               </div>
 
-              <p className="font-semibold text-sm sm:text-base text-[#5b0920] mt-3">
-                Location not available yet
-              </p>
+            </Link>
 
-              <p className="text-xs sm:text-sm text-gray-500 mt-2 max-w-sm">
-                Press "Use My Current Location" above to detect
-                your position and display it on the map.
-              </p>
+            {/* LOCATION SHARING */}
+            <Link
+              to="/location-sharing"
+              className="block rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#91385d] focus:ring-offset-2"
+            >
 
-            </div>
-          )}
+              <div className="h-full bg-[#fff9f6] rounded-2xl p-5 sm:p-6 border border-[#dfc0c2] shadow-md hover:shadow-lg hover:border-[#b77b87] transition">
 
-        </section>
+                <div className="flex items-center justify-between">
 
-        {/* PRIVACY INFORMATION */}
-        <section className="mt-5 sm:mt-7 bg-[#f8eee9] rounded-2xl sm:rounded-3xl p-4 sm:p-7">
+                  <div className="w-12 h-12 rounded-xl bg-[#f5dce4] flex items-center justify-center">
+                    <MapPin size={24} className="text-[#91385d]" />
+                  </div>
 
-          <div className="flex items-start gap-3">
-            <ShieldCheck
-              size={24}
-              className="text-[#91385d] shrink-0 mt-1"
-            />
+                  <span className="text-[10px] sm:text-xs bg-[#fff4e2] text-[#95651b] px-3 py-1 rounded-full">
+                    Location access
+                  </span>
 
-            <div>
-              <h3 className="font-bold text-[#5b0920]">
-                Your Privacy Matters
-              </h3>
+                </div>
 
-              <p className="text-xs sm:text-sm text-gray-600 mt-2 leading-6">
-                Location access begins only when you request it.
-                When live updates are active, your coordinates are
-                sent to the GOVINDRAKSHA server. Temporary access
-                links are generated only for your saved emergency
-                contacts. Each link expires after two hours, and
-                access ends when you stop the location session.
-              </p>
+                <h3 className="font-bold text-lg mt-4 text-[#5b0920]">
+                  Location Sharing
+                </h3>
 
-              <p className="text-xs text-gray-500 mt-2">
-                Only share these private links with people you trust.
-                Stop live updates whenever you no longer need them.
-              </p>
-            </div>
+                <p className="text-gray-700 text-sm mt-2 leading-6">
+                  View your current location and securely share it with trusted contacts.
+                </p>
+
+                <div className="flex items-center gap-2 mt-4 text-[#91385d] font-semibold text-sm">
+                  <ShieldCheck size={16} />
+                  Private location access
+                </div>
+
+                <div className="flex justify-end mt-3 text-[#91385d]">
+                  <ChevronRight size={20} />
+                </div>
+
+              </div>
+
+            </Link>
+
+            {/* SAFETY RESOURCES */}
+            <Link
+              to="/safety-resources"
+              className="block rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#91385d] focus:ring-offset-2"
+            >
+
+              <div className="h-full bg-[#fff9f6] rounded-2xl p-5 sm:p-6 border border-[#dfc0c2] shadow-md hover:shadow-lg hover:border-[#b77b87] transition">
+
+                <div className="flex items-center justify-between">
+
+                  <div className="w-12 h-12 rounded-xl bg-[#f5dce4] flex items-center justify-center">
+                    <ShieldCheck size={24} className="text-[#91385d]" />
+                  </div>
+
+                  <span className="text-[10px] sm:text-xs bg-[#fff4e2] text-[#95651b] px-3 py-1 rounded-full">
+                    Nearby assistance
+                  </span>
+
+                </div>
+
+                <h3 className="font-bold text-lg mt-4 text-[#5b0920]">
+                  Safety Resources
+                </h3>
+
+                <p className="text-gray-700 text-sm mt-2 leading-6">
+                  Find nearby support volunteers, verified safety resources, and important emergency helplines.
+                </p>
+
+                <div className="flex items-center gap-2 mt-4 text-[#91385d] font-semibold text-sm">
+                  <MapPin size={16} />
+                  Nearby support and safe zones
+                </div>
+
+                <div className="flex justify-end mt-3 text-[#91385d]">
+                  <ChevronRight size={20} />
+                </div>
+
+              </div>
+
+            </Link>
+
+            {/* EMERGENCY HISTORY */}
+            <Link
+              to="/emergency-history"
+              className="block rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#91385d] focus:ring-offset-2"
+            >
+              <div className="h-full bg-[#fff9f6] rounded-2xl p-5 sm:p-6 border border-[#dfc0c2] shadow-md hover:shadow-lg hover:border-[#b77b87] transition">
+                <div className="flex items-center justify-between">
+                  <div className="w-12 h-12 rounded-xl bg-[#f5dce4] flex items-center justify-center">
+                    <History size={24} className="text-[#91385d]" />
+                  </div>
+                  <span className="text-[10px] sm:text-xs bg-[#fff4e2] text-[#95651b] px-3 py-1 rounded-full">
+                    Past incidents
+                  </span>
+                </div>
+
+                <h3 className="font-bold text-lg mt-4 text-[#5b0920]">
+                  Emergency History
+                </h3>
+
+                <p className="text-gray-700 text-sm mt-2 leading-6">
+                  View your previous SOS alerts, incident dates, locations, and response statuses.
+                </p>
+
+                <div className="flex items-center gap-2 mt-4 text-[#91385d] font-semibold text-sm">
+                  <BellRing size={16} />
+                  Your emergency records
+                </div>
+
+                <div className="flex justify-end mt-3 text-[#91385d]">
+                  <ChevronRight size={20} />
+                </div>
+              </div>
+            </Link>
+
           </div>
 
         </section>
 
-        {/* FOOTER */}
-        <footer className="text-center text-xs text-gray-400 mt-8 sm:mt-12 pb-4">
-          © 2026 GOVINDRAKSHA. Every Draupadi deserves a Govind.
-        </footer>
+        {/* HELP & SUPPORT */}
+        <section
+          id="support"
+          className="mt-8 sm:mt-10 scroll-mt-28 overflow-hidden rounded-3xl border border-[#d9b8c0] bg-gradient-to-br from-[#fff7f4] via-white to-[#f9eaf0] shadow-lg"
+        >
+          <div className="h-2 bg-gradient-to-r from-[#5b0920] via-[#91385d] to-[#e2b968]" />
+
+          <div className="p-5 sm:p-8 lg:p-9">
+            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
+              <div className="flex items-start gap-4 min-w-0">
+                <div className="w-14 h-14 sm:w-16 sm:h-16 shrink-0 rounded-2xl bg-[#5b0920] text-[#f2dba8] flex items-center justify-center shadow-md">
+                  <Headset size={29} />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#a46a77]">
+                    We are here to guide you
+                  </p>
+                  <h3 className="text-xl sm:text-2xl font-bold text-[#5b0920] mt-1">
+                    Help & Support
+                  </h3>
+                  <p className="text-sm sm:text-base text-gray-600 mt-2 leading-6 max-w-2xl">
+                    Have a question about using GOVINDRAKSHA or need help with your account? Reach out to our support team by email. We welcome your questions and feedback.
+                  </p>
+                </div>
+              </div>
+
+              <div className="w-full lg:w-auto lg:min-w-[320px] rounded-2xl border border-[#e4cbd1] bg-white/90 p-5 shadow-sm">
+                <div className="flex items-center gap-2 text-[#91385d] text-sm font-semibold">
+                  <Mail size={18} />
+                  Email support
+                </div>
+                <a
+                  href="mailto:govindraksha.support@gmail.com?subject=GOVINDRAKSHA%20Support%20Request"
+                  className="mt-2 inline-flex items-center gap-2 break-all text-base sm:text-lg font-bold text-[#5b0920] hover:text-[#91385d] underline underline-offset-4 transition"
+                >
+                  govindraksha.support@gmail.com
+                  <ArrowUpRight size={17} className="shrink-0" />
+                </a>
+                <p className="text-xs text-gray-500 mt-3 leading-5">
+                  For platform-related questions and feedback. Email support is not an emergency response service.
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-6 rounded-xl bg-[#fff0e8] border border-[#f0d6c8] px-4 py-3 text-sm text-[#70404a] leading-6">
+              <strong>In an immediate emergency:</strong> Use the SOS feature and contact local emergency services or your trusted contacts. Do not wait for an email reply.
+            </div>
+          </div>
+        </section>
 
       </main>
+
+      {/* WOMEN DASHBOARD FOOTER */}
+      <footer className="mt-10 bg-[#3f0618] text-white">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 md:px-10 py-8 sm:py-10">
+          <div className="grid grid-cols-1 md:grid-cols-[1.4fr_1fr_1fr] gap-8">
+            <div>
+              <p className="text-xl font-bold tracking-wide text-[#f2dba8]">GOVINDRAKSHA</p>
+              <p className="mt-3 max-w-md text-sm leading-6 text-pink-100/80">
+                A platform designed to help women connect with trusted support and access safety resources when they need them.
+              </p>
+            </div>
+
+            <div>
+              <h4 className="font-semibold text-[#f2dba8]">Quick links</h4>
+              <div className="mt-3 flex flex-col items-start gap-2 text-sm text-pink-100/85">
+                <a href="#safety-tools" className="hover:text-white transition">Your Safety Tools</a>
+                <a href="#support" className="hover:text-white transition">Help & Support</a>
+                <Link to="/profile" className="hover:text-white transition">My Profile</Link>
+                <Link to="/contacts" className="hover:text-white transition">My Contacts</Link>
+              </div>
+            </div>
+
+            <div>
+              <h4 className="font-semibold text-[#f2dba8]">Contact</h4>
+              <a
+                href="mailto:govindraksha.support@gmail.com?subject=GOVINDRAKSHA%20Support%20Request"
+                className="mt-3 inline-flex items-center gap-2 text-sm text-pink-100/90 hover:text-white break-all transition"
+              >
+                <Mail size={16} className="shrink-0" />
+                govindraksha.support@gmail.com
+              </a>
+              <p className="mt-3 text-xs leading-5 text-pink-100/65">
+                This email address must be created and activated before it can receive messages.
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-8 border-t border-white/15 pt-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-pink-100/65">
+            <p>© {new Date().getFullYear()} GOVINDRAKSHA. All rights reserved.</p>
+            <p className="text-center">Every Draupadi deserves a Govind.</p>
+          </div>
+        </div>
+      </footer>
     </div>
   );
 }
 
-// Reusable location detail card
-function LocationDetail({ label, value }) {
+function MobileLink({ to, icon, onClick, children }) {
   return (
-    <div className="bg-[#fffaf7] border border-[#f2e5e3] rounded-xl p-4 min-w-0">
-      <p className="text-xs text-gray-500 font-medium">
-        {label}
-      </p>
-
-      <p className="text-sm font-bold text-[#5b0920] mt-2 break-words">
-        {value}
-      </p>
-    </div>
+    <Link
+      to={to}
+      onClick={onClick}
+      className="flex items-center gap-3 text-left px-4 py-3 rounded-xl text-white font-semibold hover:bg-white/10"
+    >
+      <span className="text-[#f2dba8]">
+        {icon}
+      </span>
+      {children}
+    </Link>
   );
 }
 
-export default LocationSharing;
+function MobileAnchor({ href, icon, onClick, children }) {
+  return (
+    <a
+      href={href}
+      onClick={onClick}
+      className="flex items-center gap-3 text-left px-4 py-3 rounded-xl text-white font-semibold hover:bg-white/10"
+    >
+      <span className="text-[#f2dba8]">
+        {icon}
+      </span>
+      {children}
+    </a>
+  );
+}
+
+export default Dashboard;

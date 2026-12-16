@@ -1,4 +1,3 @@
-
 const mongoose = require("mongoose");
 
 const userSchema = new mongoose.Schema(
@@ -26,6 +25,14 @@ const userSchema = new mongoose.Schema(
             type: String,
             required: true,
             trim: true
+        },
+
+        // Optional information the woman chooses to share for emergencies.
+        emergencyNotes: {
+            type: String,
+            default: "",
+            trim: true,
+            maxlength: 1000
         },
 
         role: {

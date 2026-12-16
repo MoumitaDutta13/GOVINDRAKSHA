@@ -12,7 +12,8 @@ const {
   assignVolunteer,
   getIncidentAssignments,
   getMyAssignments,
-  respondToAssignment
+  respondToAssignment,
+  completeAssignment
 } = require("../controllers/assignmentController");
 
 // All assignment routes require login
@@ -43,6 +44,11 @@ router.get("/my", getMyAssignments);
 router.put(
   "/:assignmentId/respond",
   respondToAssignment
+);
+
+router.put(
+  "/:assignmentId/complete",
+  completeAssignment
 );
 
 module.exports = router;

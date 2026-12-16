@@ -37,15 +37,12 @@ function Contacts() {
   const [contacts, setContacts] = useState([]);
   const [selectedContacts, setSelectedContacts] = useState([]);
   const [formData, setFormData] = useState(emptyForm);
-
   const [search, setSearch] = useState("");
   const [editingId, setEditingId] = useState(null);
-
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [pickerLoading, setPickerLoading] = useState(false);
   const [showManualForm, setShowManualForm] = useState(false);
-
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
@@ -55,16 +52,13 @@ function Contacts() {
     }
   });
 
-  // Fetch saved contacts from MongoDB
   const loadContacts = async () => {
     try {
       setLoading(true);
       setError("");
 
       const response = await axios.get(API_URL, getConfig());
-
       setContacts(response.data.contacts || []);
-
     } catch (err) {
       setError(
         err.response?.data?.message ||
@@ -79,7 +73,6 @@ function Contacts() {
     loadContacts();
   }, []);
 
-  // Open the phone's native contact picker
   const openPhoneContacts = async () => {
     setError("");
     setMessage("");
@@ -165,7 +158,6 @@ function Contacts() {
           `${imported.length} contact selection(s) imported. Review them before saving.`
         );
       }
-
     } catch (err) {
       if (err.name !== "AbortError") {
         setError(
@@ -177,7 +169,6 @@ function Contacts() {
     }
   };
 
-  // Remove a contact from the temporary selection
   const removeSelectedContact = (phoneNumber) => {
     setSelectedContacts((previous) =>
       previous.filter(
@@ -186,7 +177,6 @@ function Contacts() {
     );
   };
 
-  // Save selected phone contacts to the backend
   const saveSelectedContacts = async () => {
     if (selectedContacts.length === 0) return;
 
@@ -208,12 +198,7 @@ function Contacts() {
 
     for (const contact of selectedContacts) {
       try {
-        await axios.post(
-          API_URL,
-          contact,
-          getConfig()
-        );
-
+        await axios.post(API_URL, contact, getConfig());
         addedCount++;
       } catch (err) {
         failedCount++;
@@ -238,7 +223,6 @@ function Contacts() {
     setSaving(false);
   };
 
-  // Manual form
   const handleChange = (event) => {
     setFormData({
       ...formData,
@@ -268,7 +252,6 @@ function Contacts() {
         );
 
         setMessage(response.data.message);
-
       } else {
         const response = await axios.post(
           API_URL,
@@ -281,7 +264,6 @@ function Contacts() {
 
       resetForm();
       await loadContacts();
-
     } catch (err) {
       setError(
         err.response?.data?.message ||
@@ -331,7 +313,6 @@ function Contacts() {
       if (editingId === id) resetForm();
 
       await loadContacts();
-
     } catch (err) {
       setError(
         err.response?.data?.message ||
@@ -340,7 +321,6 @@ function Contacts() {
     }
   };
 
-  // Search saved contacts by name or number
   const filteredContacts = useMemo(() => {
     const query = search.toLowerCase().trim();
 
@@ -357,24 +337,24 @@ function Contacts() {
 
       {/* BRAND HEADER */}
       <header className="sticky top-0 z-30 bg-white border-b border-[#f0e2df] shadow-sm px-4 sm:px-6 py-3">
-        <div className="max-w-7xl mx-auto flex items-center gap-4">
+        <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
+
+          <BrandHeader compact />
 
           <Link
             to="/dashboard"
             aria-label="Back to dashboard"
-            className="w-10 h-10 shrink-0 rounded-full bg-[#fff1f3] flex items-center justify-center text-[#91385d]"
+            className="inline-flex items-center gap-2 rounded-full bg-[#91385d] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#702746]"
           >
-            <ArrowLeft size={20} />
+            <ArrowLeft size={17} />
+            <span>Dashboard</span>
           </Link>
-
-          <BrandHeader compact />
 
         </div>
       </header>
 
       <main className="max-w-4xl mx-auto px-4 sm:px-6 py-6">
 
-        {/* Intro */}
         <section className="mb-6">
           <h2 className="text-2xl font-bold text-[#5b0920]">
             Choose your people
@@ -385,9 +365,7 @@ function Contacts() {
           </p>
         </section>
 
-        {/* Contact Count */}
         <section className="bg-[#5b0920] text-white rounded-2xl p-5 mb-6 flex items-center justify-between">
-
           <div>
             <p className="text-sm text-pink-100">
               Saved emergency contacts
@@ -402,12 +380,9 @@ function Contacts() {
           </div>
 
           <ShieldCheck size={32} className="text-[#e9bd62]" />
-
         </section>
 
-        {/* Phone Contact Picker */}
         <section className="bg-white rounded-2xl border border-[#f0e2df] shadow-sm p-5 mb-5">
-
           <div className="flex items-center gap-3 mb-4">
             <div className="w-12 h-12 rounded-xl bg-[#fbeaf0] flex items-center justify-center">
               <Smartphone size={25} className="text-[#91385d]" />
@@ -444,13 +419,10 @@ function Contacts() {
           <p className="text-xs text-gray-400 text-center mt-3">
             Only contacts you select are shared with GOVINDRAKSHA.
           </p>
-
         </section>
 
-        {/* Selected Contacts */}
         {selectedContacts.length > 0 && (
           <section className="bg-white rounded-2xl border-2 border-[#d9b3c0] p-5 mb-6">
-
             <div className="flex items-center justify-between mb-4">
               <h3 className="font-bold text-[#5b0920]">
                 Selected Contacts
@@ -461,7 +433,6 @@ function Contacts() {
               </span>
             </div>
 
-            {/* Search selected contacts */}
             <div className="relative mb-4">
               <Search
                 size={18}
@@ -478,7 +449,6 @@ function Contacts() {
             </div>
 
             <div className="space-y-3">
-
               {selectedContacts
                 .filter((contact) => {
                   const query = search.toLowerCase().trim();
@@ -517,10 +487,8 @@ function Contacts() {
                     >
                       <X size={19} />
                     </button>
-
                   </div>
                 ))}
-
             </div>
 
             <button
@@ -537,13 +505,10 @@ function Contacts() {
 
               Save Emergency Contacts
             </button>
-
           </section>
         )}
 
-        {/* Manual Add */}
         <section className="mb-7">
-
           {!showManualForm ? (
             <button
               type="button"
@@ -559,7 +524,6 @@ function Contacts() {
             </button>
           ) : (
             <div className="bg-white rounded-2xl border border-[#f0e2df] p-5">
-
               <div className="flex justify-between items-center mb-5">
                 <h3 className="font-bold text-[#5b0920]">
                   {editingId ? "Edit Contact" : "Add Contact Manually"}
@@ -576,7 +540,6 @@ function Contacts() {
               </div>
 
               <form onSubmit={handleSubmit} className="space-y-4">
-
                 <div>
                   <label className="block text-sm font-medium mb-2">
                     Contact Name
@@ -648,14 +611,11 @@ function Contacts() {
 
                   {editingId ? "Update Contact" : "Save Contact"}
                 </button>
-
               </form>
             </div>
           )}
-
         </section>
 
-        {/* Messages */}
         {error && (
           <div className="bg-red-50 border border-red-100 text-red-700 rounded-xl p-4 mb-5 text-sm flex gap-2">
             <AlertCircle size={18} className="shrink-0" />
@@ -669,14 +629,11 @@ function Contacts() {
           </div>
         )}
 
-        {/* Saved Contacts */}
         <section>
-
           <h3 className="text-lg font-bold text-[#5b0920] mb-4">
             Saved Emergency Contacts
           </h3>
 
-          {/* Search saved contacts */}
           <div className="relative mb-4">
             <Search
               size={18}
@@ -715,13 +672,11 @@ function Contacts() {
             </div>
           ) : (
             <div className="space-y-3">
-
               {filteredContacts.map((contact) => (
                 <div
                   key={contact._id}
                   className="bg-white rounded-2xl border border-[#f0e2df] p-4 flex items-center gap-3"
                 >
-
                   <div className="w-11 h-11 shrink-0 rounded-full bg-[#fbeaf0] flex items-center justify-center text-[#91385d] font-bold">
                     {contact.name.charAt(0).toUpperCase()}
                   </div>
@@ -753,16 +708,12 @@ function Contacts() {
                   >
                     <Trash2 size={18} />
                   </button>
-
                 </div>
               ))}
-
             </div>
           )}
-
         </section>
 
-        {/* Privacy */}
         <div className="mt-7 bg-[#f8eee9] rounded-2xl p-4 flex items-start gap-3">
           <ShieldCheck size={22} className="text-[#91385d] shrink-0 mt-1" />
 

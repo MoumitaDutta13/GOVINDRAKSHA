@@ -16,6 +16,16 @@ const emergencyIncidentSchema = new mongoose.Schema(
       index: true
     },
 
+    // Volunteer who successfully accepts and takes responsibility
+    // for this emergency incident.
+    // Null means that no volunteer has claimed the incident yet.
+    assignedResponder: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Responder",
+      default: null,
+      index: true
+    },
+
     locationSession: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "LocationSession",
@@ -84,6 +94,21 @@ const emergencyIncidentSchema = new mongoose.Schema(
   },
   {
     timestamps: true
+  }
+);
+
+// Prevent one user from having multiple open emergency incidents.
+// Historical resolved and cancelled incidents remain unrestricted.
+emergencyIncidentSchema.index(
+  { user: 1 },
+  {
+    unique: true,
+    name: "one_open_incident_per_user",
+    partialFilterExpression: {
+      status: {
+        $in: ["active", "acknowledged", "responding"]
+      }
+    }
   }
 );
 
