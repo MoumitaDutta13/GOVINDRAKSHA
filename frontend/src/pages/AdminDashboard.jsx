@@ -633,18 +633,36 @@ function AdminDashboard() {
     incidentId,
     status
   ) => {
+    const actionRoutes = {
+      acknowledged: "acknowledge",
+      responding: "respond",
+      resolved: "resolve",
+    };
+
+    const action = actionRoutes[status];
+
+    if (!action) {
+      setIncidentError("Invalid incident status action.");
+      return;
+    }
+
     try {
       setActionLoading(incidentId);
       setIncidentError("");
 
-      await axios.patch(
-        `/api/admin/incidents/${incidentId}/status`,
-        { status },
+      await axios.put(
+        `/api/admin/incidents/${incidentId}/${action}`,
+        status === "resolved" ? { resolutionNote: "" } : {},
         authHeaders
       );
 
       await fetchIncidents();
     } catch (err) {
+      console.error(
+        "Incident status update error:",
+        err.response?.data || err
+      );
+
       setIncidentError(
         err.response?.data?.message ||
           "Unable to update incident status."
@@ -1643,18 +1661,41 @@ function AdminDashboard() {
                               )}
                             </button>
 
-                            {incident.status !== "resolved" &&
-                              incident.status !== "cancelled" && (
+                            {(() => {
+                              const nextAction = {
+                                active: {
+                                  status: "acknowledged",
+                                  label: "Acknowledge",
+                                  className:
+                                    "bg-yellow-50 text-yellow-700 hover:bg-yellow-100",
+                                },
+                                acknowledged: {
+                                  status: "responding",
+                                  label: "Mark Responding",
+                                  className:
+                                    "bg-blue-50 text-blue-700 hover:bg-blue-100",
+                                },
+                                responding: {
+                                  status: "resolved",
+                                  label: "Resolve",
+                                  className:
+                                    "bg-green-50 text-green-700 hover:bg-green-100",
+                                },
+                              }[incident.status || "active"];
+
+                              if (!nextAction) return null;
+
+                              return (
                                 <button
                                   type="button"
                                   onClick={() =>
                                     handleIncidentStatusChange(
                                       incident._id,
-                                      "resolved"
+                                      nextAction.status
                                     )
                                   }
                                   disabled={actionLoading === incident._id}
-                                  className="inline-flex items-center gap-2 rounded-lg bg-green-50 px-3 py-2 text-sm font-semibold text-green-700 transition hover:bg-green-100 disabled:opacity-50"
+                                  className={`inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition disabled:opacity-50 ${nextAction.className}`}
                                 >
                                   {actionLoading === incident._id ? (
                                     <RefreshCw
@@ -1664,9 +1705,10 @@ function AdminDashboard() {
                                   ) : (
                                     <CheckCircle size={15} />
                                   )}
-                                  Resolve
+                                  {nextAction.label}
                                 </button>
-                              )}
+                              );
+                            })()}
 
                           </div>
 

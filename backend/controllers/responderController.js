@@ -94,12 +94,15 @@ const updateMyResponderProfile = async (req, res) => {
     const fullName = typeof req.body.fullName === "string"
       ? req.body.fullName.trim()
       : "";
+
     const email = typeof req.body.email === "string"
       ? req.body.email.trim().toLowerCase()
       : "";
+
     const phoneNumber = typeof req.body.phoneNumber === "string"
       ? req.body.phoneNumber.trim()
       : "";
+
     const profilePhoto = req.body.profilePhoto;
 
     if (!fullName || fullName.length > 100) {
@@ -110,6 +113,7 @@ const updateMyResponderProfile = async (req, res) => {
     }
 
     const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
     if (!emailPattern.test(email) || email.length > 254) {
       return res.status(400).json({
         success: false,
@@ -177,6 +181,7 @@ const updateMyResponderProfile = async (req, res) => {
     responder.fullName = fullName;
     responder.email = email;
     responder.phoneNumber = phoneNumber;
+
     if (profilePhoto !== undefined) {
       responder.profilePhoto = profilePhoto;
     }
@@ -190,6 +195,7 @@ const updateMyResponderProfile = async (req, res) => {
       user.fullName = previousUserDetails.fullName;
       user.email = previousUserDetails.email;
       user.phoneNumber = previousUserDetails.phoneNumber;
+
       await user.save();
       throw responderSaveError;
     }
@@ -199,6 +205,7 @@ const updateMyResponderProfile = async (req, res) => {
       message: "Your volunteer profile has been updated successfully.",
       responder: getSafeResponder(responder)
     });
+
   } catch (error) {
     if (error.code === 11000) {
       return res.status(409).json({
@@ -208,6 +215,7 @@ const updateMyResponderProfile = async (req, res) => {
     }
 
     console.error("Update volunteer profile error:", error);
+
     return res.status(500).json({
       success: false,
       message: "Unable to update volunteer profile."
@@ -521,8 +529,10 @@ const savePushSubscription = async (req, res) => {
     /*
      * Atomically replace the subscription for this browser endpoint.
      * The update pipeline filters out the previous endpoint and appends
-     * the new subscription in one MongoDB operation. This prevents two
-     * simultaneous requests from overwriting each other's document version.
+     * the new subscription in one MongoDB operation.
+     *
+     * updatePipeline: true tells Mongoose that the update argument
+     * is an aggregation pipeline rather than a normal update object.
      */
     const updateResult = await Responder.updateOne(
       {
@@ -554,7 +564,10 @@ const savePushSubscription = async (req, res) => {
             }
           }
         }
-      ]
+      ],
+      {
+        updatePipeline: true
+      }
     );
 
     if (updateResult.matchedCount === 0) {

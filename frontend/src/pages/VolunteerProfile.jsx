@@ -1,44 +1,25 @@
 
-import { useEffect, useRef, useState } from "react";
-import {
-  ArrowLeft,
-  Camera,
-  CheckCircle,
-  Clock,
-  Edit3,
-  LoaderCircle,
-  Mail,
-  Phone,
-  Save,
-  ShieldCheck,
-  User,
-  X,
-  XCircle
-} from "lucide-react";
-import { Link, useNavigate } from "react-router-dom";
-import BrandHeader from "../components/BrandHeader";
 
-const API_URL = "";
-const MAX_PHOTO_SIZE = 1024 * 1024;
 
-const getStatusDetails = (status, isVerified) => {
-  if (status === "approved" && isVerified) {
-    return {
-      label: "Approved",
-      description: "Your volunteer account has been verified.",
-      className: "bg-green-100 text-green-800",
-      icon: CheckCircle
-    };
-  }
 
-  if (status === "rejected") {
-    return {
-      label: "Rejected",
-      description: "Your volunteer verification was rejected.",
-      className: "bg-red-100 text-red-800",
-      icon: XCircle
-    };
-  }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
   if (status === "approved" && !isVerified) {
     return {
