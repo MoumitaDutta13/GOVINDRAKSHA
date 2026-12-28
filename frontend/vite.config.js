@@ -4,6 +4,13 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import fs from "node:fs";
 
+const keyPath = "./cert/dev-key.pem";
+const certPath = "./cert/dev-cert.pem";
+
+const certificatesExist =
+  fs.existsSync(keyPath) &&
+  fs.existsSync(certPath);
+
 export default defineConfig({
   plugins: [
     react(),
@@ -13,10 +20,16 @@ export default defineConfig({
   server: {
     host: "0.0.0.0",
 
-    https: {
-      key: fs.readFileSync("./cert/dev-key.pem"),
-      cert: fs.readFileSync("./cert/dev-cert.pem"),
-    },
+    // Use local HTTPS certificates only when they exist.
+    // Vercel provides HTTPS automatically.
+    ...(certificatesExist
+      ? {
+          https: {
+            key: fs.readFileSync(keyPath),
+            cert: fs.readFileSync(certPath),
+          },
+        }
+      : {}),
 
     proxy: {
       "/api": {
